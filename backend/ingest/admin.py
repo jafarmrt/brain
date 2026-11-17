@@ -1,0 +1,76 @@
+import uuid
+from pathlib import Path
+
+from django import forms
+from django.conf import settings
+from django.contrib import admin, messages
+from django.core.exceptions import PermissionDenied
+from django.shortcuts import redirect
+from django.template.response import TemplateResponse
+from django.urls import reverse
+
+from .models import DataQualityIssue, ImportBatch
+from .pipeline import run_import
+from .sources import ExcelSource
+
+
+class UploadForm(forms.Form):
+    file = forms.FileField(label="فایل اکسل فروش (.xlsx)")
+    mode = forms.ChoiceField(label="روش", choices=ImportBatch.MODE_CHOICES, initial="upsert",
+                             help_text="«جایگزینی کامل بازه» همه اقلام بین اولین و آخرین تاریخ فایل را پاک و از نو بارگذاری می‌کند.")
+
+    def clean_file(self):
+        upload = self.cleaned_data["file"]
+        if not upload.name.lower().endswith(".xlsx"):
+            raise forms.ValidationError("فقط فایل .xlsx پذیرفته می‌شود.")
+        return upload
+
+
+class IssueInline(admin.TabularInline):
+    model = DataQualityIssue
+    extra = 0
+    can_delete = False
+    fields = ["severity", "message", "count", "samples"]
+    readonly_fields = fields
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(ImportBatch)
+class ImportBatchAdmin(admin.ModelAdmin):
+    list_display = ["started_at", "source", "file_name", "status", "rows_read", "rows_loaded", "rows_rejected", "created_by"]
+    list_filter = ["status", "source"]
+    readonly_fields = [f.name for f in ImportBatch._meta.fields]
+    inlines = [IssueInline]
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def add_view(self, request, form_url="", extra_context=None):
+        if not self.has_add_permission(request):
+            raise PermissionDenied
+        form = UploadForm(request.POST or None, request.FILES or None)
+        if request.method == "POST" and form.is_valid():
+            upload = form.cleaned_data["file"]
+            folder = Path(settings.PRIVATE_DATA_ROOT) / "uploads"
+            folder.mkdir(parents=True, exist_ok=True)
+            path = folder / f"{uuid.uuid4().hex}.xlsx"
+            with path.open("wb") as out:
+                for chunk in upload.chunks():
+                    out.write(chunk)
+            try:
+                batch = run_import(ExcelSource(path), mode=form.cleaned_data["mode"],
+                                   user=request.user, file_name=upload.name)
+            finally:
+                path.unlink(missing_ok=True)  # the source file is not kept
+            level = {"success": messages.SUCCESS, "warning": messages.WARNING}.get(batch.status, messages.ERROR)
+            messages.add_message(request, level, f"{batch.get_status_display()}: {batch.message}")
+            return redirect(reverse("admin:ingest_importbatch_change", args=[batch.pk]))
+        context = {
+            **self.admin_site.each_context(request),
+            "title": "ورود داده فروش از فایل اکسل",
+            "form": form,
+            "opts": self.model._meta,
+        }
+        return TemplateResponse(request, "admin/ingest/upload.html", context)
