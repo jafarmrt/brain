@@ -20,6 +20,26 @@
 
 جزئیات: [docs/roadmap.md](docs/roadmap.md)
 
+## نصب نسخه آزمایشی با یک دستور (WSL یا Ubuntu)
+
+در ترمینال Ubuntu (داخل WSL) این را بزنید:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/jafarmrt/brain/claude/brain-foundation/scripts/install.sh | bash
+```
+
+نصب‌کننده هر چه لازم است (git، Python، Node) را نصب می‌کند، کد را در `~/brain` می‌گذارد، می‌پرسد داده ساختگی نمونه بارگذاری شود یا نه، یک کاربر مدیر می‌سازد و روی دسکتاپ ویندوز میانبر «Brain» می‌گذارد. بعد از آن:
+
+| کار | دستور |
+|---|---|
+| اجرا (مرورگر خودش باز می‌شود) | `brain` یا دوبار کلیک روی «Brain» در دسکتاپ |
+| گرفتن آخرین نسخه | `brain update` |
+| کاربر تازه | `brain user` |
+| پاک کردن همه چیز و داده ساختگی از نو | `brain reset` |
+| پاک کردن همه چیز برای امتحان با فایل اکسل خودتان | `brain empty` |
+
+این نسخه فقط روی همان رایانه در دسترس است (`http://localhost:8000`) و داده‌اش (`backend/db.sqlite3`) هیچ‌وقت وارد مخزن نمی‌شود.
+
 ## اجرا برای توسعه
 
 ```bash
