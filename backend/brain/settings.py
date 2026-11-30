@@ -42,6 +42,7 @@ INSTALLED_APPS = [
     "targets",
     "ingest",
     "metrics",
+    "web",
 ]
 
 MIDDLEWARE = [
@@ -118,6 +119,13 @@ STORAGES = {
 # Uploaded source files (sales exports) are confidential: they are kept outside
 # any web-served folder and deleted after the import finishes.
 PRIVATE_DATA_ROOT = Path(env("BRAIN_PRIVATE_DATA_ROOT", BASE_DIR.parent / "data" / "private"))
+
+LOGIN_URL = "login"
+LOGIN_REDIRECT_URL = "/"
+LOGOUT_REDIRECT_URL = "login"
+
+# The built front end (frontend/ → `npm run build`) lands here.
+FRONTEND_INDEX = BASE_DIR / "web" / "static" / "web" / "index.html"
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 

@@ -70,5 +70,5 @@
 | `GET /api/kpis/?metrics=…` | مقدار هر شاخص، مقدار دوره مشابه پارسال، درصد تغییر، هشدارها |
 | `GET /api/breakdown/?by=…&metrics=…&limit=…` | تفکیک بر اساس هر بُعد (`org`، `channel`، `section`، `target_unit`، `product_group`، `level0`..، `product`، `agent`، `customer`، `customer_since`، `city`، `year`، `month`، …) با مقایسه پارسال |
 | `GET /api/timeseries/?years=…&metrics=…` | سری ماهانه |
-| `GET /api/targets/attainment/?year=&month=&dims=&as_of=` | تحقق اهداف؛ `dims=target_unit` یا `product_group` یا `agent` یا `org` یا ترکیبی از آن‌ها؛ `dims=` برای کل شرکت |
+| `GET /api/targets/attainment/?year=&month=&dims=&as_of=` | تحقق اهداف؛ `dims=target_unit` یا `product_group` یا `agent` یا `org` یا ترکیبی از آن‌ها؛ `dims=company` برای کل شرکت |
 | `GET /api/data-quality/` | گزارش کیفیت آخرین ورود داده |

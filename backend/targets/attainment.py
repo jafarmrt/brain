@@ -106,6 +106,7 @@ def _block(target_value, actual, share, months_left, warning_pct):
         "expected_to_date": expected,
         "pace_pct": pace,
         "forecast": actual / share if share > 0 else None,
+        "forecast_pct": actual / share / target_value * 100 if share > 0 and target_value else None,
         "required_per_month": max(target_value - actual, 0) / months_left if months_left > 0 else None,
         "status": _status(pace, warning_pct),
     }
@@ -168,6 +169,12 @@ def evaluate(target, as_of, user=None, settings=None):
             "product_group": target.product_group.name if target.product_group_id else None,
             "org": target.org or None,
             "agent": target.agent.name if target.agent_id else None,
+        },
+        "filter": {
+            key: value for key, value in (
+                ("target_unit", target.target_unit_id), ("product_group", target.product_group_id),
+                ("org", target.org or None), ("agent", target.agent.name if target.agent_id else None),
+            ) if value
         },
         "as_of": as_of.strftime("%Y/%m/%d"),
         "days_left": days_left,

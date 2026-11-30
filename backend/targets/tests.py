@@ -54,6 +54,7 @@ class AttainmentTests(TestCase):
         self.assertEqual(result["amount"]["actual"], 400)
         self.assertAlmostEqual(result["amount"]["pace_pct"], 400 / (1200 * 93 / 365) * 100, places=6)
         self.assertEqual(result["amount"]["status"], "ahead")
+        self.assertAlmostEqual(result["amount"]["forecast_pct"], 400 / (93 / 365) / 1200 * 100, places=6)
 
     def test_seasonal_pace_uses_last_years_pattern(self):
         rows = []

@@ -20,6 +20,7 @@ FILTER_FIELDS = {
     "level1": "product__level1",
     "level2": "product__level2",
     "level3": "product__level3",
+    "level4": "product__level4",
     "agent": "agent__name",
     "customer": "customer__code",
     "city": "city",
@@ -31,8 +32,8 @@ GROUP_FIELDS = {
     "channel": ["sales_org__channel"],
     "section": ["sales_org__channel", "sales_org__section"],
     "sales_org": ["sales_org__org", "sales_org__channel", "sales_org__section"],
-    "target_unit": ["sales_org__target_unit__name"],
-    "product_group": ["product__target_group__name"],
+    "target_unit": ["sales_org__target_unit_id", "sales_org__target_unit__name"],
+    "product_group": ["product__target_group_id", "product__target_group__name"],
     "kind": ["product__kind"],
     "level0": ["product__level0"],
     "level1": ["product__level1"],
@@ -49,6 +50,46 @@ GROUP_FIELDS = {
     "month": ["jyear", "jmonth"],
     "month_of_year": ["jmonth"],
 }
+
+# Which filter parameter (and key field) narrows the data to one breakdown row.
+DRILL_FILTER = {
+    "org": ("org", "sales_org__org"),
+    "channel": ("channel", "sales_org__channel"),
+    "section": ("section", "sales_org__section"),
+    "target_unit": ("target_unit", "sales_org__target_unit_id"),
+    "product_group": ("product_group", "product__target_group_id"),
+    "level0": ("level0", "product__level0"),
+    "level1": ("level1", "product__level1"),
+    "level2": ("level2", "product__level2"),
+    "level3": ("level3", "product__level3"),
+    "level4": ("level4", "product__level4"),
+    "product": ("product", "product__code"),
+    "agent": ("agent", "agent__name"),
+    "customer": ("customer", "customer__code"),
+    "city": ("city", "city"),
+}
+UNKNOWN_LABEL = "نامشخص"
+
+
+def row_label(key):
+    """Human label of a breakdown row: names only, never ids or codes."""
+    parts = []
+    for field, value in key.items():
+        if field.endswith("_id") or field.endswith("__code"):
+            continue
+        parts.append(UNKNOWN_LABEL if value in (None, "") else str(value))
+    return " / ".join(parts) or UNKNOWN_LABEL
+
+
+def row_filter(group_by, key):
+    """Filter parameters that select exactly this row (for drill-down)."""
+    out = {}
+    for name in group_by:
+        drill = DRILL_FILTER.get(name)
+        if drill is None or key.get(drill[1]) in (None, ""):
+            return None
+        out[drill[0]] = key[drill[1]]
+    return out
 
 
 @dataclass(frozen=True)

@@ -14,8 +14,8 @@
 |---|---|---|
 | ۰ | معماری، قرارداد داده، کاتالوگ شاخص | انجام شد ([docs/](docs/)) |
 | ۱ | پایه داده: ورود اکسل، یکسان‌سازی، کیفیت داده، مدل ستاره‌ای، تقویم شمسی، اهداف و نگاشت‌ها، لایه شاخص، API | انجام شد |
-| ۲ | رابط کاربری داشبوردها (React + ECharts) | بعدی |
-| ۳ | اتصال به راهکاران | منتظر مشخصات view |
+| ۲ | رابط کاربری: خلاصه، هدف و عملکرد، روند ماهانه، تحلیل جزئیات، کیفیت داده | انجام شد |
+| ۳ | اتصال به راهکاران | بعدی؛ منتظر مشخصات view |
 | ۴–۶ | تحلیل‌های تصمیم‌یار، پیش‌بینی و هشدار، هوش مصنوعی | — |
 
 جزئیات: [docs/roadmap.md](docs/roadmap.md)
@@ -32,6 +32,16 @@ python manage.py createsuperuser
 python manage.py runserver
 ```
 
+رابط کاربری را یک بار بسازید (Node 22):
+
+```bash
+cd frontend
+npm ci
+npm run build      # خروجی در backend/web/static/web
+```
+
+- برنامه: `http://localhost:8000/` (ورود با کاربری که ساختید)
+- برای توسعه رابط کاربری: `npm run dev` در پوشه `frontend` و باز کردن `http://localhost:5173/static/web/` (درخواست‌ها به Django فرستاده می‌شوند)
 - پنل مدیریت: `http://localhost:8000/admin/`
 - API: `http://localhost:8000/api/` (فهرست در [docs/architecture.md](docs/architecture.md#api))
 
@@ -49,6 +59,9 @@ docker compose exec web python manage.py createsuperuser
 cd backend
 BRAIN_DEBUG=1 python manage.py makemigrations --check --dry-run
 BRAIN_DEBUG=1 python manage.py test
+cd ../frontend
+npm run typecheck
+npm test
 ```
 
 ## کارهای روزانه در پنل مدیریت

@@ -20,6 +20,15 @@ Brain: sales analytics and decision support for a company whose ERP is Rahkaran.
 - **Branch access** (`core.AccessScope`) is applied in `metrics.query.scoped_lines`; every new query must start there.
 - Admin labels, verbose names and help texts are Persian.
 
+## Front end (`frontend/`)
+
+- React + TypeScript + ECharts, built by Vite into `backend/web/static/web/` (not committed) and served by Django at `/` behind login.
+- Persian first: `dir="rtl"`, Persian digits via `format.ts` (`faNumber`, `faDigits`), Jalali month names. One money unit per view (`pickMoneyScale`); never mix تریلیون/میلیارد on a page.
+- Global filters live in the URL (`hooks.ts` → `useFilters`); every view must be bookmarkable.
+- Never compute a KPI in the front end; ask the API (`metrics/definitions.py`).
+- Charts: colour tokens in `styles.css` (validated palette, light and dark); categorical colours follow the entity in fixed slot order; status colours always with a label; legends are HTML, not ECharts; time runs right to left (`xAxis.inverse`).
+- CSS uses logical properties (`margin-inline-start`, `inset-inline-start`) so RTL works.
+
 ## Checks before pushing
 
 ```bash
@@ -28,5 +37,14 @@ export BRAIN_DEBUG=1
 python manage.py makemigrations --check --dry-run
 python manage.py test
 ```
+
+```bash
+cd frontend
+npm run typecheck
+npm test
+npm run build
+```
+
+Look at changed pages at desktop and phone width (Playwright is installed in cloud sessions).
 
 Tests run on SQLite by default; set `BRAIN_DB_NAME` (and user/password) to run them on PostgreSQL as well.

@@ -43,6 +43,18 @@ def _freshness():
 
 
 @api_view(["GET"])
+def me(request):
+    user = request.user
+    orgs = allowed_orgs(user)
+    return Response({
+        "username": user.get_username(),
+        "name": user.get_full_name() or user.get_username(),
+        "can_admin": user.is_staff,
+        "orgs": None if orgs is None else sorted(orgs),
+    })
+
+
+@api_view(["GET"])
 def metric_catalogue(request):
     return Response([
         {"name": m.name, "label": m.label, "label_en": m.label_en, "unit": m.unit,
@@ -99,15 +111,23 @@ def breakdown(request):
         previous = query.compute(names, query.lines(request.user, params, period.previous_year()), group_by=by)
     except KeyError as exc:
         raise ValidationError(str(exc.args[0]))
+    total = query.compute(names, query.lines(request.user, params, period))
     previous_by_key = {tuple(r["key"].values()): r["values"] for r in previous}
+    sort_metric = names[0]
     for row in rows:
         before = previous_by_key.get(tuple(row["key"].values()), {})
+        row["label"] = query.row_label(row["key"])
+        row["filter"] = query.row_filter(by, row["key"])
         row["previous"] = {n: before.get(n) for n in names}
         row["change_pct"] = {n: query.change_pct(row["values"][n], before.get(n)) for n in names}
-    sort_metric = names[0]
+        value, whole = row["values"][sort_metric], total[sort_metric]
+        row["share_pct"] = value / whole * 100 if value is not None and whole else None
     rows.sort(key=lambda r: r["values"][sort_metric] or 0, reverse=True)
     limit = int(params.get("limit") or 0)
-    return Response({"period": period.as_dict(), "by": by, "rows": rows[:limit] if limit else rows})
+    return Response({
+        "period": period.as_dict(), "previous_period": period.previous_year().as_dict(), "by": by,
+        "metrics": names, "total": total, "count": len(rows), "rows": rows[:limit] if limit else rows,
+    })
 
 
 @api_view(["GET"])
@@ -134,6 +154,8 @@ def target_attainment(request):
     dims_param = params.get("dims")
     if dims_param is None or dims_param == "all":
         dims = None
+    elif dims_param in ("", "company"):
+        dims = ()
     else:
         dims = tuple(d for d in dims_param.split(",") if d)
         unknown = set(dims) - set(Target.DIMENSIONS)

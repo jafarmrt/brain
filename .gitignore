@@ -39,3 +39,6 @@ frontend/dist/
 .idea/
 .vscode/
 .DS_Store
+
+# Built front end (made by `npm run build` / the Docker image)
+backend/web/static/web/
