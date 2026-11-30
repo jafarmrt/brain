@@ -1,0 +1,44 @@
+# --- Confidential data: never commit ---
+data/
+*.xlsx
+*.xls
+*.xlsm
+*.csv
+*.tsv
+*.parquet
+*.sqlite3
+*.db
+*.dump
+*.bak
+# report screenshots are confidential too
+*.png
+*.jpg
+*.jpeg
+!docs/assets/*.svg
+
+# --- Environment and secrets ---
+.env
+.env.*
+!.env.example
+
+# --- Python / tooling ---
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+backend/staticfiles/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# --- Front end ---
+node_modules/
+frontend/dist/
+
+# --- Editors / OS ---
+.idea/
+.vscode/
+.DS_Store
+
+# Built front end (made by `npm run build` / the Docker image)
+backend/web/static/web/

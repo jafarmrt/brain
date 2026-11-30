@@ -1,0 +1,212 @@
+from django.conf import settings
+from django.db import models
+
+from .normalize import normalize_text
+
+
+class SiteSettings(models.Model):
+    """One row of organisation-wide settings, edited in the admin panel."""
+
+    MEASURE_CHOICES = [
+        ("net_ex_tax", "خالص بدون مالیات"),
+        ("net", "خالص ریالی"),
+        ("gross", "ناخالص ریالی"),
+    ]
+
+    service_level0_values = models.TextField(
+        "مقادیر «سطح صفر» که خدمات حساب می‌شوند",
+        default="هزینه ها و خدمات",
+        help_text="هر مقدار در یک سطر. اقلامی که سطح صفرشان یکی از این‌هاست در گزارش‌ها جدا از فروش کالا می‌آیند.",
+    )
+    target_measure = models.CharField(
+        "مبلغ مبنای هدف", max_length=20, choices=MEASURE_CHOICES, default="net_ex_tax",
+        help_text="عملکرد ریالی با این مبلغ با هدف مقایسه می‌شود.",
+    )
+    reload_window_days = models.PositiveIntegerField(
+        "بازه بازخوانی (روز)", default=45,
+        help_text="در هر به‌روزرسانی از راهکاران، فاکتورهای این چند روز اخیر دوباره خوانده می‌شوند تا ویرایش‌ها و برگشتی‌ها جا نمانند.",
+    )
+    refresh_every_hours = models.PositiveIntegerField(
+        "به‌روزرسانی خودکار هر چند ساعت", default=2,
+        help_text="صفر یعنی فقط یک بار در شب.",
+    )
+    refresh_work_hours_start = models.PositiveSmallIntegerField("شروع ساعت کاری", default=8)
+    refresh_work_hours_end = models.PositiveSmallIntegerField("پایان ساعت کاری", default=18)
+    nightly_refresh_hour = models.PositiveSmallIntegerField("ساعت به‌روزرسانی کامل شبانه", default=2)
+    manual_refresh_min_minutes = models.PositiveIntegerField(
+        "حداقل فاصله دو به‌روزرسانی دستی (دقیقه)", default=15
+    )
+    cost_coverage_warning_pct = models.PositiveSmallIntegerField(
+        "حداقل پوشش بهای تمام‌شده (درصد)", default=80,
+        help_text="اگر بهای تمام‌شده برای کمتر از این درصد اقلام ثبت شده باشد، سود و حاشیه با هشدار نمایش داده می‌شوند.",
+    )
+    seasonality_history_years = models.PositiveSmallIntegerField(
+        "سال‌های پایه الگوی فصلی", default=3,
+        help_text="برای محاسبه «جایی که باید تا امروز می‌بودیم» از سهم ماه‌ها در این چند سال گذشته استفاده می‌شود.",
+    )
+    pace_warning_pct = models.PositiveSmallIntegerField(
+        "مرز هشدار سرعت تحقق (درصد)", default=90,
+        help_text="اگر عملکرد کمتر از این درصدِ «جایی که باید تا امروز می‌بودیم» باشد، واحد «عقب» نشان داده می‌شود.",
+    )
+    targets_include_services = models.BooleanField(
+        "خدمات در عملکرد هدف حساب شود", default=False,
+    )
+    default_quantity_family = models.CharField(
+        "خانواده واحد برای هدف مقداری بدون گروه کالا", max_length=10, default="area",
+        choices=[
+            ("area", "سطح (متر مربع)"), ("length", "طول (متر)"), ("count", "تعداد (عدد)"),
+            ("weight", "وزن (کیلوگرم)"), ("volume", "حجم"), ("other", "سایر"),
+        ],
+    )
+
+    class Meta:
+        verbose_name = "تنظیمات"
+        verbose_name_plural = "تنظیمات"
+
+    def __str__(self):
+        return "تنظیمات"
+
+    def save(self, *args, **kwargs):
+        self.pk = 1
+        super().save(*args, **kwargs)
+
+    @classmethod
+    def load(cls):
+        obj, _ = cls.objects.get_or_create(pk=1)
+        return obj
+
+    def service_level0_set(self):
+        return {
+            normalize_text(line)
+            for line in self.service_level0_values.splitlines()
+            if normalize_text(line)
+        }
+
+
+class ValueAlias(models.Model):
+    """Maps a spelling seen in the source to the canonical value."""
+
+    FIELD_CHOICES = [
+        ("customer_name", "نام مشتری"),
+        ("product_name", "نام کالا"),
+        ("agent", "واسط فروش"),
+        ("city", "شهر"),
+        ("org", "سازمان فروش"),
+        ("channel", "کانال فروش"),
+        ("section", "بخش فروش"),
+        ("uom", "واحد سنجش"),
+        ("warehouse", "انبار"),
+        ("installer", "نصاب"),
+        ("level", "سطح‌های کالا"),
+    ]
+
+    field = models.CharField("ستون", max_length=30, choices=FIELD_CHOICES)
+    raw_value = models.CharField("مقدار در داده", max_length=300)
+    canonical_value = models.CharField("مقدار درست", max_length=300)
+
+    class Meta:
+        verbose_name = "معادل‌سازی مقدار"
+        verbose_name_plural = "معادل‌سازی مقادیر"
+        unique_together = [("field", "raw_value")]
+        ordering = ["field", "raw_value"]
+
+    def __str__(self):
+        return f"{self.raw_value} ← {self.canonical_value}"
+
+    def save(self, *args, **kwargs):
+        self.raw_value = normalize_text(self.raw_value) or ""
+        self.canonical_value = normalize_text(self.canonical_value) or ""
+        super().save(*args, **kwargs)
+
+
+class UnitOfMeasure(models.Model):
+    """Unit of measure and the family it belongs to.
+
+    Quantities are only added up inside one family. `مقدار 2` in the source is
+    already in the base unit (e.g. rolls converted to square metres); a unit
+    whose lines arrive without a conversion factor is flagged for review.
+    """
+
+    FAMILY_CHOICES = [
+        ("area", "سطح (متر مربع)"),
+        ("length", "طول (متر)"),
+        ("count", "تعداد (عدد)"),
+        ("weight", "وزن (کیلوگرم)"),
+        ("volume", "حجم"),
+        ("other", "سایر"),
+    ]
+    BASE_UNIT = {
+        "area": "متر مربع",
+        "length": "متر",
+        "count": "عدد",
+        "weight": "کیلوگرم",
+        "volume": "گالن",
+        "other": "واحد",
+    }
+
+    name = models.CharField("واحد سنجش", max_length=100, unique=True)
+    family = models.CharField("خانواده", max_length=10, choices=FAMILY_CHOICES, default="other")
+    default_factor = models.FloatField(
+        "ضریب تبدیل پیش‌فرض", null=True, blank=True,
+        help_text="برای واحدهایی مثل «رول» که در داده ضریب تبدیل ندارند: هر واحد چند واحد پایه است.",
+    )
+    needs_review = models.BooleanField("نیاز به بررسی", default=False)
+
+    class Meta:
+        verbose_name = "واحد سنجش"
+        verbose_name_plural = "واحدهای سنجش"
+        ordering = ["family", "name"]
+
+    def __str__(self):
+        return self.name
+
+    @property
+    def base_unit(self):
+        return self.BASE_UNIT[self.family]
+
+    @staticmethod
+    def guess_family(name):
+        text = (name or "").replace(" ", "")
+        if "مترمربع" in text:
+            return "area"
+        if "مترطول" in text or text == "متر":
+            return "length"
+        if "کیلو" in text:
+            return "weight"
+        if "گالن" in text or "لیتر" in text:
+            return "volume"
+        if text in {"عدد", "حلقه", "بسته", "جفت", "دستگاه"}:
+            return "count"
+        if text.startswith("رول"):
+            return "area"
+        return "other"
+
+
+class AccessScope(models.Model):
+    """Row-level access: which sales organisations (branches) a user may see."""
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
+        related_name="access_scopes", verbose_name="کاربر",
+    )
+    org = models.CharField("سازمان فروش (شعبه)", max_length=100)
+
+    class Meta:
+        verbose_name = "دسترسی شعبه"
+        verbose_name_plural = "دسترسی‌های شعبه"
+        unique_together = [("user", "org")]
+        permissions = [("view_all_data", "دیدن داده همه شعبه‌ها")]
+
+    def __str__(self):
+        return f"{self.user} — {self.org}"
+
+    def save(self, *args, **kwargs):
+        self.org = normalize_text(self.org) or ""
+        super().save(*args, **kwargs)
+
+
+def allowed_orgs(user):
+    """None means every organisation; otherwise the set of allowed orgs."""
+    if user.is_superuser or user.has_perm("core.view_all_data"):
+        return None
+    return set(user.access_scopes.values_list("org", flat=True))

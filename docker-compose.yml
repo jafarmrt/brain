@@ -1,0 +1,32 @@
+# Runs the app and its database on one server inside the company network.
+# Usage: cp .env.example .env  (fill it in), then: docker compose up -d
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${BRAIN_DB_NAME}
+      POSTGRES_USER: ${BRAIN_DB_USER}
+      POSTGRES_PASSWORD: ${BRAIN_DB_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+  web:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      BRAIN_PRIVATE_DATA_ROOT: /app/data/private
+      BRAIN_STATIC_ROOT: /app/backend/staticfiles
+    depends_on:
+      - db
+    ports:
+      - "8000:8000"
+    volumes:
+      - private:/app/data/private
+
+volumes:
+  pgdata:
+  private:
