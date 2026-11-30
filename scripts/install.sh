@@ -18,10 +18,12 @@ die() { printf '\n\033[1;31mخطا: %s\033[0m\n' "$*" >&2; exit 1; }
 command -v dpkg >/dev/null || die "این نصب‌کننده فقط برای Ubuntu یا WSL است."
 
 # 1. System packages
+# Check what actually works rather than package names.
 missing=()
-for pkg in git curl ca-certificates python3 python3-venv python3-pip; do
-  dpkg -s "$pkg" >/dev/null 2>&1 || missing+=("$pkg")
-done
+command -v git >/dev/null || missing+=(git)
+command -v curl >/dev/null || missing+=(curl ca-certificates)
+command -v python3 >/dev/null || missing+=(python3)
+python3 -c 'import venv, ensurepip' 2>/dev/null || missing+=(python3-venv)
 if ((${#missing[@]})); then
   say "نصب بسته‌های لازم: ${missing[*]} (ممکن است گذرواژه Ubuntu را بپرسد)"
   SUDO=""
