@@ -5,6 +5,7 @@ import { Bullet } from "../components/Bullet";
 import { Card, Delta, Empty, ErrorBox, Loading, PageHead, Segmented, Status, STATUS_LABEL, Tabs } from "../components/bits";
 import { PeriodPills } from "../components/FilterBar";
 import { Icon } from "../components/Icon";
+import { useApp } from "../context";
 import { faDate, faDigits, faNumber, money, MONTHS, percent, pickMoneyScale, UNIT_LABEL, type MoneyScale } from "../format";
 import { useApi, useFilters, useUrlOption } from "../hooks";
 import { amountText, blockOf, derivedNote, detailSearch, NoTargets, type Measure, type TargetDim } from "../targets";
@@ -29,6 +30,7 @@ function Hero({ result, measure, scale }: { result: TargetResult; measure: Measu
   if (!block) return <Empty><NoTargets what={`هدف ${measure === "amount" ? "مبلغی" : "مقداری"} کل شرکت`} /></Empty>;
   const text = (v: number | null) => amountText(v, measure, scale, result.quantity_unit);
   const note = derivedNote(result);
+  const ended = result.days_left === 0;
   return (
     <Card className="hero">
       <div className="hero-lead">
@@ -38,15 +40,15 @@ function Hero({ result, measure, scale }: { result: TargetResult; measure: Measu
         {note && <span className="muted small">{note}</span>}
       </div>
       <div className="stack">
-        <Bullet block={block} expectedLabel={result.expected_share_pct}
+        <Bullet block={block} expectedLabel={ended ? undefined : result.expected_share_pct}
           label={`فروش ${percent(block.attainment_pct, 0)} هدف؛ انتظار تا امروز ${percent(result.expected_share_pct, 0)}`} />
         <div className="facts">
-          <div className="fact"><span>فروش تا امروز</span><b>{text(block.actual)}</b>{measure === "amount" && <Delta change={result.amount_vs_last_year_pct} words />}</div>
+          <div className="fact"><span>{ended ? "فروش دوره" : "فروش تا امروز"}</span><b>{text(block.actual)}</b>{measure === "amount" && <Delta change={result.amount_vs_last_year_pct} words />}</div>
           <div className="fact"><span>هدف</span><b>{text(block.target)}</b></div>
-          {block.forecast !== null && <div className="fact"><span>با همین روند می‌رسیم به</span><b>{percent(block.forecast_pct, 0)} هدف</b><small>{text(block.forecast)}</small></div>}
-          {block.required_per_month !== null && result.month === null && <div className="fact"><span>لازم در هر ماه باقی‌مانده</span><b>{text(block.required_per_month)}</b></div>}
+          {block.forecast !== null && !ended && <div className="fact"><span>با همین روند می‌رسیم به</span><b>{percent(block.forecast_pct, 0)} هدف</b><small>{text(block.forecast)}</small></div>}
+          {block.required_per_month !== null && result.month === null && !ended && <div className="fact"><span>لازم در هر ماه باقی‌مانده</span><b>{text(block.required_per_month)}</b></div>}
         </div>
-        <p className="muted small">«باید تا امروز» {BASIS[result.pace_basis]} حساب شده است.</p>
+        {!ended && <p className="muted small">«باید تا امروز» {BASIS[result.pace_basis]} حساب شده است.</p>}
       </div>
     </Card>
   );
@@ -77,6 +79,7 @@ function Row({ result, dim, measure, scale, filters }: { result: TargetResult; d
 }
 
 export function Targets() {
+  const { me } = useApp();
   const { filters } = useFilters();
   const [measure, setMeasure] = useUrlOption("measure", "amount") as [Measure, (v: string) => void];
   const [dim, setDim] = useUrlOption("dims", "target_unit") as [TargetDim, (v: string) => void];
@@ -112,7 +115,7 @@ export function Targets() {
       <div className="stack">
         {company.error && <ErrorBox message={company.error} />}
         {company.loading ? <Loading height={200} /> : companyResult ? <Hero result={companyResult} measure={measure} scale={scale} />
-          : !company.error && <Empty><NoTargets what="هدف کل شرکت" /></Empty>}
+          : !company.error && <Empty>{me?.orgs ? "هدف کل شرکت فقط برای کاربرانی نمایش داده می‌شود که همه شعبه‌ها را می‌بینند." : <NoTargets what="هدف کل شرکت" />}</Empty>}
 
         <Card title="چه کسی عقب است و چه کسی جلو؟"
           unit={`عقب‌مانده‌ترین‌ها اول${measure === "amount" ? `؛ مبالغ به ${scale.label}` : ""}`}>

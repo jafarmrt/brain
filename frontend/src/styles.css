@@ -223,7 +223,8 @@ small { font-size: .8rem; color: var(--text-secondary); font-weight: 400; }
 .headline { display: flex; flex-direction: column; justify-content: space-between; gap: 16px; }
 .headline-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
 .headline h2 { font-size: 2.1rem; font-weight: 800; }
-.headline .bullet { height: 76px; }
+.headline .bullet.large { height: 76px; }
+.headline .bullet:not(.large) { height: 44px; }
 .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 14px 20px; }
 .fact { display: flex; flex-direction: column; min-width: 0; }
 .fact > span:first-child { color: var(--text-secondary); font-size: .84rem; }
@@ -433,7 +434,7 @@ table.data tfoot > tr > * , .sticky-name tfoot th:first-child { font-weight: 700
   .pill select, .search input { font-size: 16px; }
   .search, .search input { width: 100%; }
   .headline h2 { font-size: 1.5rem; }
-  .headline .bullet { height: 62px; }
+  .headline .bullet.large { height: 62px; }
   .facts { grid-template-columns: 1fr 1fr; }
   .grid.kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .kpi { padding: 12px; }

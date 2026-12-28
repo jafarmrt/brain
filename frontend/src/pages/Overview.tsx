@@ -28,6 +28,14 @@ const HEADLINE = {
   no_data: "هنوز برای مقایسه با برنامه زود است",
 };
 
+/** The same status once the period is over: a result, not a pace. */
+const HEADLINE_ENDED = {
+  ahead: "به هدف رسیدیم",
+  close: "کمی پایین‌تر از هدف تمام شد",
+  behind: "به هدف نرسیدیم",
+  no_data: "برای این دوره فروشی ثبت نشده است",
+};
+
 function withoutPeriod(filters: Record<string, string>) {
   const { year: _year, month: _month, ...rest } = filters;
   return rest;
@@ -51,27 +59,28 @@ function Headline({ result, scopeName, period }: { result: TargetResult; scopeNa
   const block = result.amount!;
   const scale = pickMoneyScale([block.target]);
   const note = derivedNote(result);
+  const ended = result.days_left === 0;
   const { search } = window.location;
   return (
     <Card className="headline">
       <div className="headline-top">
         <div>
-          <h2>{HEADLINE[block.status]}</h2>
+          <h2>{(ended ? HEADLINE_ENDED : HEADLINE)[block.status]}</h2>
           <p className="muted">{percent(block.attainment_pct, 0)} هدف {period} {scopeName} محقق شده{note && ` (${note})`}</p>
         </div>
         <Link className="more" to={{ pathname: "/targets", search: new URLSearchParams([...new URLSearchParams(search)].filter(([k]) => k === "year" || k === "month")).toString() }}>
           همه هدف‌ها <Icon name="chevron" size={16} />
         </Link>
       </div>
-      <Bullet block={block} expectedLabel={result.expected_share_pct}
+      <Bullet block={block} expectedLabel={ended ? undefined : result.expected_share_pct}
         label={`تحقق ${percent(block.attainment_pct, 0)}؛ انتظار تا امروز ${percent(result.expected_share_pct, 0)}`} />
       <div className="facts">
-        <div className="fact"><span>فروش تا امروز</span><b>{amountText(block.actual, "amount", scale, "")}</b><Delta change={result.amount_vs_last_year_pct} words /></div>
+        <div className="fact"><span>{ended ? "فروش دوره" : "فروش تا امروز"}</span><b>{amountText(block.actual, "amount", scale, "")}</b><Delta change={result.amount_vs_last_year_pct} words /></div>
         <div className="fact"><span>هدف {period}</span><b>{amountText(block.target, "amount", scale, "")}</b></div>
-        {block.forecast !== null && (
+        {block.forecast !== null && !ended && (
           <div className="fact"><span>با همین روند می‌رسیم به</span><b>{percent(block.forecast_pct, 0)} هدف</b><small>{amountText(block.forecast, "amount", scale, "")}</small></div>
         )}
-        {block.required_per_month !== null && result.month === null && (
+        {block.required_per_month !== null && result.month === null && !ended && (
           <div className="fact"><span>لازم در هر ماه باقی‌مانده</span><b>{amountText(block.required_per_month, "amount", scale, "")}</b></div>
         )}
       </div>
@@ -102,7 +111,7 @@ function Attention({ filters }: { filters: Record<string, string> }) {
   return (
     <Card title="اول این‌ها را ببینید" unit="عقب‌مانده‌ترین در هر بخش، نسبت به برنامه تا امروز" className="attention">
       {error && <ErrorBox message={error} />}
-      {all.some((a) => a.loading) ? <Loading height={180} /> : worst.length === 0 ? (
+      {all.some((a) => a.loading) ? <Loading height={180} /> : worst.length === 0 ? !error && (
         <Empty>{hasTargets ? "همه واحدها، گروه‌های کالا و واسط‌ها از برنامه جلوترند." : "برای این دوره هدفی به تفکیک واحد، گروه کالا یا واسط ثبت نشده است."}</Empty>
       ) : (
         <ul>
@@ -190,7 +199,7 @@ export function Overview() {
       <FilterBar />
       {kpis.error && <ErrorBox message={kpis.error} />}
       {kpis.data?.warnings.map((w) => <div key={w.code} className="notice warning"><Icon name="alert" /><span>{w.message}</span></div>)}
-      {target.error && <ErrorBox message={target.error} />}
+      {target.error && !kpis.error && <ErrorBox message={target.error} />}
 
       <div className="stack">
         {target.loading ? <Loading height={230} /> : (
