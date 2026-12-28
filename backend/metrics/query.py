@@ -51,22 +51,27 @@ GROUP_FIELDS = {
     "month_of_year": ["jmonth"],
 }
 
-# Which filter parameter (and key field) narrows the data to one breakdown row.
+# Which filter parameters (and key fields) narrow the data to one breakdown row.
+_ORG, _CHANNEL, _SECTION = (
+    ("org", "sales_org__org"), ("channel", "sales_org__channel"), ("section", "sales_org__section"),
+)
 DRILL_FILTER = {
-    "org": ("org", "sales_org__org"),
-    "channel": ("channel", "sales_org__channel"),
-    "section": ("section", "sales_org__section"),
-    "target_unit": ("target_unit", "sales_org__target_unit_id"),
-    "product_group": ("product_group", "product__target_group_id"),
-    "level0": ("level0", "product__level0"),
-    "level1": ("level1", "product__level1"),
-    "level2": ("level2", "product__level2"),
-    "level3": ("level3", "product__level3"),
-    "level4": ("level4", "product__level4"),
-    "product": ("product", "product__code"),
-    "agent": ("agent", "agent__name"),
-    "customer": ("customer", "customer__code"),
-    "city": ("city", "city"),
+    "org": [_ORG],
+    "channel": [_CHANNEL],
+    # Sections of different channels share names, so a section needs its channel.
+    "section": [_CHANNEL, _SECTION],
+    "sales_org": [_ORG, _CHANNEL, _SECTION],
+    "target_unit": [("target_unit", "sales_org__target_unit_id")],
+    "product_group": [("product_group", "product__target_group_id")],
+    "level0": [("level0", "product__level0")],
+    "level1": [("level1", "product__level1")],
+    "level2": [("level2", "product__level2")],
+    "level3": [("level3", "product__level3")],
+    "level4": [("level4", "product__level4")],
+    "product": [("product", "product__code")],
+    "agent": [("agent", "agent__name")],
+    "customer": [("customer", "customer__code")],
+    "city": [("city", "city")],
 }
 UNKNOWN_LABEL = "نامشخص"
 
@@ -85,10 +90,12 @@ def row_filter(group_by, key):
     """Filter parameters that select exactly this row (for drill-down)."""
     out = {}
     for name in group_by:
-        drill = DRILL_FILTER.get(name)
-        if drill is None or key.get(drill[1]) in (None, ""):
+        if name not in DRILL_FILTER:
             return None
-        out[drill[0]] = key[drill[1]]
+        for parameter, field in DRILL_FILTER[name]:
+            if key.get(field) in (None, ""):
+                return None
+            out[parameter] = key[field]
     return out
 
 
@@ -101,10 +108,7 @@ class Period:
         return self.start.togregorian(), self.end.togregorian()
 
     def previous_year(self):
-        return Period(
-            jalali.clamp(self.start.year - 1, self.start.month, self.start.day),
-            jalali.clamp(self.end.year - 1, self.end.month, self.end.day),
-        )
+        return Period(*jalali.previous_year_range(self.start, self.end))
 
     def as_dict(self):
         return {"from": self.start.strftime("%Y/%m/%d"), "to": self.end.strftime("%Y/%m/%d")}
@@ -211,4 +215,41 @@ def kpis(user, params, metric_names):
             }
             for name in metric_names
         },
+    }
+
+
+def _a_year_later(key):
+    return {k: v + 1 if k == "jyear" and v is not None else v for k, v in key.items()}
+
+
+def breakdown(user, params, metric_names, group_by):
+    """Rows of one breakdown with last year's values beside them.
+
+    A customer or agent that sold last year but not in this period still gets
+    a row: losing it is exactly what the comparison should show.
+    """
+    period = resolve_period(params)
+    rows = compute(metric_names, lines(user, params, period), group_by=group_by)
+    before = compute(metric_names, lines(user, params, period.previous_year()), group_by=group_by)
+    previous = {tuple(_a_year_later(r["key"]).values()): r for r in before}
+    present = {tuple(r["key"].values()) for r in rows}
+    nothing = definitions.values_without_sales(definitions.resolve(metric_names))
+    rows += [
+        {"key": _a_year_later(r["key"]), "values": dict(nothing)}
+        for key, r in previous.items() if key not in present
+    ]
+    total = compute(metric_names, lines(user, params, period))
+    main = metric_names[0]
+    for row in rows:
+        old = previous.get(tuple(row["key"].values()), {}).get("values", {})
+        row["label"] = row_label(row["key"])
+        row["filter"] = row_filter(group_by, row["key"])
+        row["previous"] = {n: old.get(n) for n in metric_names}
+        row["change_pct"] = {n: change_pct(row["values"][n], old.get(n)) for n in metric_names}
+        value, whole = row["values"][main], total[main]
+        row["share_pct"] = value / whole * 100 if value is not None and whole else None
+    rows.sort(key=lambda r: (r["values"][main] or 0, r["previous"][main] or 0), reverse=True)
+    return {
+        "period": period.as_dict(), "previous_period": period.previous_year().as_dict(), "by": group_by,
+        "metrics": metric_names, "total": total, "count": len(rows), "rows": rows,
     }
