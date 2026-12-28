@@ -96,7 +96,8 @@ export interface TargetBlock {
 }
 
 export interface TargetResult {
-  id: number; label: string; year: number; month: number | null;
+  /** null when the target is rolled up from finer ones (then `derived` is true). */
+  id: number | null; derived?: boolean; derived_count?: number; label: string; year: number; month: number | null;
   dimensions: { target_unit: string | null; product_group: string | null; org: string | null; agent: string | null };
   filter: Record<string, string | number>;
   as_of: string; days_left: number; expected_share_pct: number;

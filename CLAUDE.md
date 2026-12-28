@@ -27,6 +27,9 @@ Brain: sales analytics and decision support for a company whose ERP is Rahkaran.
 - Global filters live in the URL (`hooks.ts` → `useFilters`); every view must be bookmarkable.
 - Never compute a KPI in the front end; ask the API (`metrics/definitions.py`).
 - Charts: colour tokens in `styles.css` (validated palette, light and dark); categorical colours follow the entity in fixed slot order; status colours always with a label; legends are HTML, not ECharts; time runs right to left (`xAxis.inverse`).
+- Each page answers its question first: a plain-words verdict from the API status, then what to look at first, then charts and tables.
+- Dimensions (labels, drill order, filter names) live only in `dimensions.ts`; dates are written in words with `faDate` / `faRange`; table numbers go through `columnValue` so decimals line up.
+- `assets/vazirmatn.woff2` keeps its unhashed name in the build because the Django login page uses it.
 - CSS uses logical properties (`margin-inline-start`, `inset-inline-start`) so RTL works.
 
 ## Checks before pushing

@@ -1,21 +1,132 @@
 import { useMemo } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
-import type { BreakdownResponse, KpiResponse, SeriesRow } from "../api";
+import type { AttainmentResponse, BreakdownResponse, KpiResponse, SeriesRow, TargetResult } from "../api";
 import { BarList } from "../components/BarList";
-import { Card, Empty, ErrorBox, Loading } from "../components/bits";
+import { Card, Delta, Empty, ErrorBox, Loading, PageHead, Status, Tabs } from "../components/bits";
+import { Bullet } from "../components/Bullet";
 import { baseOption, Chart, usePalette } from "../components/Chart";
 import { FilterBar } from "../components/FilterBar";
+import { Icon } from "../components/Icon";
 import { KpiTile } from "../components/KpiTile";
 import { useApp } from "../context";
-import { faDigits, money, MONTHS, pickMoneyScale, type MoneyScale } from "../format";
-import { useApi, useFilters } from "../hooks";
+import { filterValueLabel, rememberLabel } from "../dimensions";
+import { faDigits, faNumber, faRange, money, MONTHS, percent, pickMoneyScale, type MoneyScale } from "../format";
+import { useApi, useFilters, useUrlOption } from "../hooks";
+import { amountText, derivedNote, detailSearch, TARGET_DIMS, type TargetDim } from "../targets";
 
 const KPI_METRICS = ["net_ex_tax", "qty_area", "invoice_count", "customer_count", "discount_pct", "return_ratio"];
+const SPLITS = [
+  { value: "target_unit", label: "واحد فروش" },
+  { value: "product_group", label: "گروه کالا" },
+  { value: "channel", label: "کانال" },
+];
+const HEADLINE = {
+  ahead: "جلوتر از برنامه‌ایم",
+  close: "نزدیک برنامه‌ایم",
+  behind: "از برنامه عقبیم",
+  no_data: "هنوز برای مقایسه با برنامه زود است",
+};
 
 function withoutPeriod(filters: Record<string, string>) {
   const { year: _year, month: _month, ...rest } = filters;
   return rest;
+}
+
+/** The target that covers exactly the filtered scope, if there is one. */
+function useScopeTarget(filters: Record<string, string>) {
+  const scope = withoutPeriod(filters);
+  const keys = Object.keys(scope);
+  const comparable = keys.every((k) => (TARGET_DIMS as string[]).includes(k));
+  const response = useApi<AttainmentResponse>(comparable ? "targets/attainment/" : null, {
+    year: filters.year, month: filters.month, dims: keys.length ? keys.join(",") : "company",
+  });
+  const result = comparable
+    ? response.data?.results.find((r) => r.amount && Object.keys(r.filter).length === keys.length && keys.every((k) => String(r.filter[k]) === scope[k]))
+    : undefined;
+  return { result, loading: comparable && response.loading, error: comparable ? response.error : null };
+}
+
+function Headline({ result, scopeName, period }: { result: TargetResult; scopeName: string; period: string }) {
+  const block = result.amount!;
+  const scale = pickMoneyScale([block.target]);
+  const note = derivedNote(result);
+  const { search } = window.location;
+  return (
+    <Card className="headline">
+      <div className="headline-top">
+        <div>
+          <h2>{HEADLINE[block.status]}</h2>
+          <p className="muted">{percent(block.attainment_pct, 0)} هدف {period} {scopeName} محقق شده{note && ` (${note})`}</p>
+        </div>
+        <Link className="more" to={{ pathname: "/targets", search: new URLSearchParams([...new URLSearchParams(search)].filter(([k]) => k === "year" || k === "month")).toString() }}>
+          همه هدف‌ها <Icon name="chevron" size={16} />
+        </Link>
+      </div>
+      <Bullet block={block} expectedLabel={result.expected_share_pct}
+        label={`تحقق ${percent(block.attainment_pct, 0)}؛ انتظار تا امروز ${percent(result.expected_share_pct, 0)}`} />
+      <div className="facts">
+        <div className="fact"><span>فروش تا امروز</span><b>{amountText(block.actual, "amount", scale, "")}</b><Delta change={result.amount_vs_last_year_pct} words /></div>
+        <div className="fact"><span>هدف {period}</span><b>{amountText(block.target, "amount", scale, "")}</b></div>
+        {block.forecast !== null && (
+          <div className="fact"><span>با همین روند می‌رسیم به</span><b>{percent(block.forecast_pct, 0)} هدف</b><small>{amountText(block.forecast, "amount", scale, "")}</small></div>
+        )}
+        {block.required_per_month !== null && result.month === null && (
+          <div className="fact"><span>لازم در هر ماه باقی‌مانده</span><b>{amountText(block.required_per_month, "amount", scale, "")}</b></div>
+        )}
+      </div>
+    </Card>
+  );
+}
+
+const ATTENTION: { dim: TargetDim; label: string }[] = [
+  { dim: "target_unit", label: "واحد فروش" },
+  { dim: "product_group", label: "گروه کالا" },
+  { dim: "agent", label: "واسط فروش" },
+];
+
+/** The furthest-behind unit, product group and agent: where to look first. The API sorts them. */
+function Attention({ filters }: { filters: Record<string, string> }) {
+  const period = { year: filters.year, month: filters.month };
+  const units = useApi<AttainmentResponse>("targets/attainment/", { ...period, dims: "target_unit" });
+  const groups = useApi<AttainmentResponse>("targets/attainment/", { ...period, dims: "product_group" });
+  const agents = useApi<AttainmentResponse>("targets/attainment/", { ...period, dims: "agent" });
+  const all = [units, groups, agents];
+  const error = all.find((a) => a.error)?.error;
+  const hasTargets = all.some((a) => a.data?.results.some((r) => r.amount));
+  const worst = ATTENTION.flatMap(({ dim, label }, i) => {
+    const result = all[i].data?.results.find((r) => r.amount && (r.amount.status === "behind" || r.amount.status === "close"));
+    return result ? [{ dim, label, result }] : [];
+  });
+  const scale = pickMoneyScale(worst.map((w) => w.result.amount!.expected_to_date));
+  return (
+    <Card title="اول این‌ها را ببینید" unit="عقب‌مانده‌ترین در هر بخش، نسبت به برنامه تا امروز" className="attention">
+      {error && <ErrorBox message={error} />}
+      {all.some((a) => a.loading) ? <Loading height={180} /> : worst.length === 0 ? (
+        <Empty>{hasTargets ? "همه واحدها، گروه‌های کالا و واسط‌ها از برنامه جلوترند." : "برای این دوره هدفی به تفکیک واحد، گروه کالا یا واسط ثبت نشده است."}</Empty>
+      ) : (
+        <ul>
+          {worst.map(({ dim, label, result }) => (
+            <li key={dim}>
+              <Link to={{ pathname: "/explore", search: detailSearch(result, dim, cleanPeriod(period)) }}>
+                <span className="attention-name"><small>{label}</small><strong>{result.label}</strong></span>
+                <span className="attention-text">
+                  <Status status={result.amount!.status} />
+                  <small>{money(result.amount!.actual, scale)} از {money(result.amount!.expected_to_date, scale)} {scale.label} مورد انتظار</small>
+                </span>
+                <span className="attention-pace"><b>{percent(result.amount!.pace_pct, 0)}</b><small>برنامه</small></span>
+                <Icon name="chevron" size={18} />
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
+function cleanPeriod(period: { year?: string; month?: string }): Record<string, string> {
+  return Object.fromEntries(Object.entries(period).filter((e): e is [string, string] => !!e[1]));
 }
 
 function TrendChart({ year, filters, scale }: { year: number; filters: Record<string, string>; scale: MoneyScale }) {
@@ -23,99 +134,111 @@ function TrendChart({ year, filters, scale }: { year: number; filters: Record<st
   const series = useApi<{ rows: SeriesRow[] }>("timeseries/", { ...withoutPeriod(filters), years: `${year - 1},${year}`, metrics: "net_ex_tax" });
   const option = useMemo(() => {
     const byYear = (y: number) => MONTHS.map((_, i) => series.data?.rows.find((r) => r.year === y && r.month === i + 1)?.net_ex_tax ?? null);
-    const fmt = (v: number | null) => (v === null ? "—" : `${money(v, scale)} ${scale.label}`);
+    const fmt = (v: number | null) => (v === null || v === undefined ? "—" : `${money(v, scale)} ${scale.label}`);
     return {
       ...baseOption(palette),
-      tooltip: {
-        ...(baseOption(palette).tooltip as object),
-        valueFormatter: (v: number | null) => fmt(v),
-      },
+      tooltip: { ...(baseOption(palette).tooltip as object), valueFormatter: fmt },
       xAxis: {
-        type: "category", data: MONTHS, inverse: true, boundaryGap: false,
+        type: "category", data: MONTHS, inverse: true,
         axisLine: { lineStyle: { color: palette.line } }, axisTick: { show: false },
         axisLabel: { color: palette["text-secondary"] },
       },
       yAxis: {
-        type: "value", position: "right", splitLine: { lineStyle: { color: palette.grid } },
+        type: "value", position: "right", splitNumber: 4, splitLine: { lineStyle: { color: palette.grid } },
         axisLabel: { color: palette["text-secondary"], formatter: (v: number) => money(v, scale) },
       },
       series: [
-        { name: `سال ${faDigits(year - 1)}`, type: "line", data: byYear(year - 1), symbol: "circle", symbolSize: 7,
+        { name: faDigits(year - 1), type: "line", data: byYear(year - 1), symbol: "circle", symbolSize: 6,
           lineStyle: { width: 2, type: "dashed", color: palette["series-prev"] }, itemStyle: { color: palette["series-prev"] } },
-        { name: `سال ${faDigits(year)}`, type: "line", data: byYear(year), symbol: "circle", symbolSize: 8, connectNulls: false,
-          lineStyle: { width: 2, color: palette["series-1"] }, itemStyle: { color: palette["series-1"], borderColor: palette["surface-1"], borderWidth: 2 },
-},
+        { name: faDigits(year), type: "line", data: byYear(year), symbol: "circle", symbolSize: 8, connectNulls: false,
+          lineStyle: { width: 3, color: palette["series-1"] }, areaStyle: { color: palette["series-1"], opacity: 0.08 },
+          itemStyle: { color: palette["series-1"], borderColor: palette["surface-1"], borderWidth: 2 } },
       ],
     };
   }, [series.data, palette, scale, year]);
   if (series.error) return <ErrorBox message={series.error} />;
-  if (series.loading) return <Loading height={320} />;
-  return <Chart option={option} ariaLabel={`خالص بدون مالیات ماهانه، سال ${year} در مقایسه با ${year - 1}`} />;
+  if (series.loading) return <Loading height={300} />;
+  return <Chart option={option} height="fill" ariaLabel={`خالص بدون مالیات ماهانه، سال ${faDigits(year)} در مقایسه با ${faDigits(year - 1)}`} />;
 }
 
 export function Overview() {
   const { metrics, options } = useApp();
   const { filters, update } = useFilters();
   const [search] = useSearchParams();
+  const [split, setSplit] = useUrlOption("split", "target_unit");
   const kpis = useApi<KpiResponse>("kpis/", { ...filters, metrics: KPI_METRICS.join(",") });
-  const byUnit = useApi<BreakdownResponse>("breakdown/", { ...filters, by: "target_unit", metrics: "net_ex_tax" });
-  const byGroup = useApi<BreakdownResponse>("breakdown/", { ...filters, by: "product_group", metrics: "net_ex_tax" });
-  const byChannel = useApi<BreakdownResponse>("breakdown/", { ...filters, by: "channel", metrics: "net_ex_tax" });
+  const breakdown = useApi<BreakdownResponse>("breakdown/", { ...filters, by: split, metrics: "net_ex_tax" });
+  const target = useScopeTarget(filters);
 
   const net = kpis.data?.values.net_ex_tax;
   const scale = pickMoneyScale([net?.value, net?.previous]);
-  const year = Number(filters.year ?? options?.years.at(-1) ?? 0);
-  const netMetric = metrics.net_ex_tax;
+  const latestYear = options?.years.at(-1) ?? 0;
+  const year = Number(filters.year ?? latestYear);
+  const scope = withoutPeriod(filters);
+  const scoped = Object.keys(scope).length > 0;
+  const scopeName = scoped ? Object.entries(scope).map(([k, v]) => filterValueLabel(k, v, options)).join("، ") : "کل شرکت";
+  const periodName = filters.month ? `${MONTHS[Number(filters.month) - 1]} ${faDigits(year)}` : `سال ${faDigits(year)}`;
+  // The month in progress is not a full month; say so, or its last point reads as a drop.
+  const [latestY, latestM, latestD] = (options?.freshness.latest_data_date ?? "").split("/").map(Number);
+  const partial = year === latestY && latestM ? `${MONTHS[latestM - 1]} تا روز ${faDigits(latestD)} است` : null;
 
   return (
     <>
-      <div className="page-head">
-        <h1>خلاصه فروش</h1>
-        {kpis.data && (
-          <span className="sub">
-            {faDigits(kpis.data.period.from)} تا {faDigits(kpis.data.period.to)} · مقایسه با {faDigits(kpis.data.previous_period.from)} تا {faDigits(kpis.data.previous_period.to)}
-          </span>
-        )}
-      </div>
+      <PageHead title="خلاصه فروش">
+        {kpis.data && <>{faRange(kpis.data.period.from, kpis.data.period.to)}، در مقایسه با {faRange(kpis.data.previous_period.from, kpis.data.previous_period.to)}</>}
+      </PageHead>
       <FilterBar />
       {kpis.error && <ErrorBox message={kpis.error} />}
-      {kpis.data?.warnings.map((w) => <div key={w.code} className="notice warning">{w.message}</div>)}
-      <div className="grid kpis">
-        {KPI_METRICS.map((name) =>
-          metrics[name] && kpis.data ? (
-            <KpiTile key={name} metric={metrics[name]} value={kpis.data.values[name]} scale={scale} previousPeriod={kpis.data.previous_period} />
-          ) : (
-            <Loading key={name} height={112} />
-          ),
-        )}
-      </div>
+      {kpis.data?.warnings.map((w) => <div key={w.code} className="notice warning"><Icon name="alert" /><span>{w.message}</span></div>)}
+      {target.error && <ErrorBox message={target.error} />}
 
       <div className="stack">
-        <Card title="روند ماهانه خالص بدون مالیات" unit={`${scale.label} · امسال در برابر پارسال`}
-          actions={<Link to={{ pathname: "/trend", search: search.toString() }}>مقایسه سال‌های بیشتر ←</Link>}>
-          <div className="legend" aria-hidden="true">
-            <span><i style={{ width: 18, height: 3, background: "var(--series-1)" }} />سال {faDigits(year)}</span>
-            <span><i style={{ width: 18, height: 0, borderTop: "2px dashed var(--series-prev)" }} />سال {faDigits(year - 1)}</span>
+        {target.loading ? <Loading height={230} /> : (
+          <div className={`grid ${target.result && !scoped ? "lead" : ""}`}>
+            {target.result && <Headline result={target.result} scopeName={scopeName} period={periodName} />}
+            {!scoped && <Attention filters={filters} />}
           </div>
-          {year > 0 && <TrendChart year={year} filters={filters} scale={scale} />}
-        </Card>
+        )}
 
-        <div className="grid two">
-          {[
-            { title: "به تفکیک واحد فروش", data: byUnit, by: "target_unit" },
-            { title: "به تفکیک گروه کالا", data: byGroup, by: "product_group" },
-            { title: "به تفکیک کانال", data: byChannel, by: "channel" },
-          ].map(({ title, data, by }) => (
-            <Card key={by} title={title} unit={`${scale.label} · سهم · تغییر نسبت به پارسال`}>
-              {data.error && <ErrorBox message={data.error} />}
-              {data.loading || !netMetric ? <Loading /> : data.data && data.data.rows.length > 0 ? (
-                <BarList rows={data.data.rows} metric={netMetric} scale={scale}
-                  onSelect={(row) => row.filter && update(row.filter)} />
-              ) : (
-                <Empty>داده‌ای برای این فیلترها نیست.</Empty>
-              )}
-            </Card>
-          ))}
+        <div className="grid kpis">
+          {KPI_METRICS.map((name) =>
+            metrics[name] && kpis.data ? (
+              <KpiTile key={name} metric={metrics[name]} value={kpis.data.values[name]} scale={scale} previousPeriod={kpis.data.previous_period} />
+            ) : (
+              !kpis.error && <Loading key={name} height={124} />
+            ),
+          )}
+        </div>
+
+        <div className="grid halves">
+          <Card className="chart-card" title="روند ماهانه فروش" unit={`خالص بدون مالیات، ${scale.label}${partial ? `؛ ${partial}` : ""}`}
+            actions={<Link className="more" to={{ pathname: "/trend", search: search.toString() }}>سال‌های بیشتر <Icon name="chevron" size={16} /></Link>}>
+            <div className="legend" aria-hidden="true">
+              <span><i className="ln" />{faDigits(year)}</span>
+              <span><i className="ln prev" />{faDigits(year - 1)}</span>
+            </div>
+            {year > 0 && <TrendChart year={year} filters={filters} scale={scale} />}
+          </Card>
+
+          <Card title="فروش از کجا آمده؟" unit={`${scale.label}، سهم از کل و تغییر نسبت به پارسال`}>
+            <Tabs value={split} onChange={setSplit} options={SPLITS} />
+            {breakdown.error && <ErrorBox message={breakdown.error} />}
+            {breakdown.loading || !metrics.net_ex_tax ? <Loading height={260} /> : breakdown.data && breakdown.data.rows.length > 0 ? (
+              <BarList rows={breakdown.data.rows} metric={metrics.net_ex_tax} scale={scale}
+                onSelect={(row) => {
+                  if (!row.filter) return;
+                  for (const [k, v] of Object.entries(row.filter)) rememberLabel(k, v, row.label);
+                  // The chosen tab now has a single row, so move to a split that still says something.
+                  const next = SPLITS.find((s) => !filters[s.value] && !(s.value in row.filter!));
+                  update({ ...row.filter, split: next?.value });
+                }} />
+            ) : !breakdown.error && <Empty>برای این فیلترها فروشی ثبت نشده است.</Empty>}
+            {breakdown.data && breakdown.data.rows.length > 0 && (
+              <Link className="more" to={{ pathname: "/explore", search: new URLSearchParams({ ...filters, by: split }).toString() }}>
+                جدول کامل ({faNumber(breakdown.data.count)} ردیف) <Icon name="chevron" size={16} />
+              </Link>
+            )}
+          </Card>
         </div>
       </div>
     </>

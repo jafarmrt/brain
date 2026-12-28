@@ -55,7 +55,8 @@ export function baseOption(p: Palette): echarts.EChartsCoreOption {
 
 interface Props {
   option: echarts.EChartsCoreOption;
-  height?: number;
+  /** Pixels, or "fill" to take the height left in a flex column. */
+  height?: number | "fill";
   ariaLabel: string;
 }
 
@@ -78,5 +79,5 @@ export function Chart({ option, height = 320, ariaLabel }: Props) {
     chart.current?.setOption(option, true);
   }, [option]);
 
-  return <div ref={ref} className="chart" style={{ height }} role="img" aria-label={ariaLabel} />;
+  return <div ref={ref} className={`chart${height === "fill" ? " fill" : ""}`} style={height === "fill" ? undefined : { height }} role="img" aria-label={ariaLabel} />;
 }

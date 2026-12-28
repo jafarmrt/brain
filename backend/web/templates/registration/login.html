@@ -1,39 +1,63 @@
-{% load static %}<!doctype html>
+<!doctype html>
 <html lang="fa" dir="rtl">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>ورود — سامانه تحلیل فروش</title>
+  <title>ورود به سامانه تحلیل فروش</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23173a6b'/%3E%3Cpath d='M8 22v-5M16 22V10M24 22v-8' stroke='%23fff' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E">
   <style>
-    :root { --bg: #f4f5f7; --card: #fff; --text: #191919; --muted: #666; --line: #dcdfe4; --accent: #1b64be; --danger: #b42318; }
+    /* Written by the front-end build; a plain URL, so the page also works before the first build. */
+    @font-face { font-family: Vazirmatn; src: url("/static/web/assets/vazirmatn.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+    :root { color-scheme: light; --bg: #142f57; --card: #fff; --text: #16202e; --muted: #525c69; --line: #cfd6df; --accent: #1b64be; --on-accent: #fff; --danger: #b42318; --danger-soft: #fdeceb; }
     @media (prefers-color-scheme: dark) {
-      :root { --bg: #121212; --card: #1e1e1e; --text: #efefef; --muted: #9c9c9c; --line: #333; --accent: #6aabf1; --danger: #f97066; }
+      :root { color-scheme: dark; --bg: #121212; --card: #1e1e1e; --text: #efefef; --muted: #a9a9a9; --line: #444; --accent: #6aabf1; --on-accent: #0d1722; --danger: #f97066; --danger-soft: #3a1a18; }
     }
     * { box-sizing: border-box; }
     body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: var(--bg); color: var(--text);
-           font-family: Vazirmatn, Tahoma, sans-serif; padding: 16px; }
-    form { width: 100%; max-width: 360px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 28px; }
-    h1 { font-size: 1.25rem; margin: 0 0 4px; }
-    p.sub { color: var(--muted); margin: 0 0 20px; font-size: .9rem; }
-    label { display: block; font-size: .9rem; margin: 14px 0 6px; }
-    input { width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; font: inherit; background: transparent; color: inherit; }
-    input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
-    button { margin-top: 20px; width: 100%; padding: 11px; border: 0; border-radius: 8px; background: var(--accent); color: #fff; font: inherit; cursor: pointer; }
-    .error { color: var(--danger); font-size: .9rem; margin-top: 12px; }
+           font: 16px/1.6 Vazirmatn, Tahoma, sans-serif; padding: 16px; }
+    form { width: 100%; max-width: 400px; background: var(--card); border-radius: 18px; padding: 32px; }
+    h1 { font-size: 1.5rem; font-weight: 800; margin: 0; }
+    p { margin: 0; }
+    .sub { color: var(--muted); margin-block-end: 20px; }
+    label { display: block; font-weight: 600; font-size: .95rem; margin: 16px 0 6px; }
+    input { width: 100%; min-height: 46px; padding: 0 14px; border: 1px solid var(--line); border-radius: 10px; font: inherit; background: transparent; color: inherit; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+    button { font: inherit; cursor: pointer; }
+    .submit { margin-top: 24px; width: 100%; min-height: 48px; border: 0; border-radius: 10px; background: var(--accent); color: var(--on-accent); font-weight: 700; }
+    .row { display: flex; justify-content: space-between; align-items: baseline; }
+    .show { border: 0; background: none; color: var(--accent); font-size: .88rem; padding: 4px; }
+    .error { background: var(--danger-soft); border-radius: 10px; padding: 12px 14px; font-size: .92rem; }
+    .error b { color: var(--danger); }
   </style>
 </head>
 <body>
   <form method="post" action="{% url 'login' %}">
     {% csrf_token %}
-    <h1>سامانه تحلیل فروش</h1>
-    <p class="sub">برای ادامه وارد شوید.</p>
+    <h1>تحلیل فروش</h1>
+    <p class="sub">برای دیدن گزارش‌ها وارد شوید.</p>
+    {% if form.errors %}
+      <p class="error" role="alert"><b>ورود انجام نشد.</b> نام کاربری یا گذرواژه درست نیست. املای هر دو و زبان صفحه‌کلید را بررسی کنید.</p>
+    {% endif %}
     <label for="id_username">نام کاربری</label>
-    <input id="id_username" name="username" autocomplete="username" required autofocus dir="ltr">
-    <label for="id_password">گذرواژه</label>
-    <input id="id_password" name="password" type="password" autocomplete="current-password" required dir="ltr">
+    <input id="id_username" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required dir="ltr"
+      value="{{ form.username.value|default_if_none:'' }}" {% if not form.errors %}autofocus{% endif %}>
+    <div class="row">
+      <label for="id_password">گذرواژه</label>
+      <button type="button" class="show" id="show" aria-pressed="false" aria-controls="id_password">نمایش گذرواژه</button>
+    </div>
+    <input id="id_password" name="password" type="password" autocomplete="current-password" required dir="ltr" {% if form.errors %}autofocus{% endif %}>
     <input type="hidden" name="next" value="{{ next|default:'/' }}">
-    {% if form.errors %}<p class="error">نام کاربری یا گذرواژه درست نیست.</p>{% endif %}
-    <button type="submit">ورود</button>
+    <button type="submit" class="submit">ورود</button>
   </form>
+  <script>
+    document.getElementById("show").addEventListener("click", function () {
+      var field = document.getElementById("id_password");
+      var visible = field.type === "password";
+      field.type = visible ? "text" : "password";
+      this.textContent = visible ? "پنهان کردن گذرواژه" : "نمایش گذرواژه";
+      this.setAttribute("aria-pressed", visible);
+      field.focus();
+    });
+  </script>
 </body>
 </html>

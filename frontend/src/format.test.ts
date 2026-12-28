@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { changeDirection, changeText, faDigits, faNumber, money, percent, pickMoneyScale } from "./format";
+import { changeDirection, changeText, columnValue, faDate, faDigits, faNumber, faRange, money, percent, pickMoneyScale } from "./format";
 
 describe("format", () => {
   it("uses Persian digits", () => {
@@ -23,11 +23,29 @@ describe("format", () => {
     expect(money(123e12, scale)).toBe("۱۲۳");
   });
 
-  it("formats percentages and changes with an arrow and sign", () => {
+  it("keeps the same decimals down a table column", () => {
+    const scale = pickMoneyScale([12e12]);
+    expect(columnValue(12e12, "rial", scale, 12e12)).toBe("۱۲٫۰۰");
+    expect(columnValue(8.6e12, "rial", scale, 12e12)).toBe("۸٫۶۰");
+    expect(columnValue(8.6e12, "rial", scale, 120e12)).toBe("۸٫۶");
+    expect(columnValue(1, "pct", scale, 3)).toBe("۱٫۰٪");
+    expect(columnValue(137184.4, "m2", scale, 137184.4)).toBe("۱۳۷٬۱۸۴");
+    expect(columnValue(null, "rial", scale, 0)).toBe("—");
+  });
+
+  it("formats percentages and changes with an arrow", () => {
     expect(percent(12.345)).toBe("۱۲٫۳٪");
-    expect(changeText(36.6)).toBe("▲ +۳۶٫۶٪");
-    expect(changeText(-4.2)).toBe("▼ −۴٫۲٪");
+    expect(changeText(36.6)).toBe("▲ ۳۶٫۶٪");
+    expect(changeText(-4.2)).toBe("▼ ۴٫۲٪");
+    expect(changeText(0.01)).toBe("بدون تغییر");
     expect(changeText(null)).toBe("—");
+  });
+
+  it("writes Jalali dates and periods in words", () => {
+    expect(faDate("1405/08/05")).toBe("۵ آبان ۱۴۰۵");
+    expect(faRange("1405/01/01", "1405/08/25")).toBe("۱ فروردین تا ۲۵ آبان ۱۴۰۵");
+    expect(faRange("1405/08/01", "1405/08/25")).toBe("۱ تا ۲۵ آبان ۱۴۰۵");
+    expect(faRange("1404/12/20", "1405/01/10")).toBe("۲۰ اسفند ۱۴۰۴ تا ۱۰ فروردین ۱۴۰۵");
   });
 
   it("judges a change by whether higher is better", () => {
