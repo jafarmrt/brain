@@ -120,6 +120,21 @@ STORAGES = {
 # any web-served folder and deleted after the import finishes.
 PRIVATE_DATA_ROOT = Path(env("BRAIN_PRIVATE_DATA_ROOT", BASE_DIR.parent / "data" / "private"))
 
+# Read-only connection to the Rahkaran database (docs/rahkaran-setup.md).
+# Without a view name the connection is off and data comes from Excel files.
+RAHKARAN = {
+    "engine": env("BRAIN_RAHKARAN_ENGINE", "mssql"),  # "sqlite": a demo file, for development
+    "server": env("BRAIN_RAHKARAN_SERVER", ""),
+    "database": env("BRAIN_RAHKARAN_DATABASE", ""),
+    "user": env("BRAIN_RAHKARAN_USER", ""),
+    "password": env("BRAIN_RAHKARAN_PASSWORD", ""),
+    "view": env("BRAIN_RAHKARAN_VIEW", ""),
+    "encryption": env("BRAIN_RAHKARAN_ENCRYPTION", "request"),
+    "tds_version": env("BRAIN_RAHKARAN_TDS_VERSION", ""),
+    "isolation": env("BRAIN_RAHKARAN_ISOLATION", "read committed"),
+    "timeout": env("BRAIN_RAHKARAN_TIMEOUT", "900"),
+}
+
 LOGIN_URL = "login"
 LOGIN_REDIRECT_URL = "/"
 LOGOUT_REDIRECT_URL = "login"

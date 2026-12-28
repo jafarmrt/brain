@@ -32,7 +32,7 @@ class SiteSettings(models.Model):
     )
     refresh_work_hours_start = models.PositiveSmallIntegerField("شروع ساعت کاری", default=8)
     refresh_work_hours_end = models.PositiveSmallIntegerField("پایان ساعت کاری", default=18)
-    nightly_refresh_hour = models.PositiveSmallIntegerField("ساعت به‌روزرسانی کامل شبانه", default=2)
+    nightly_refresh_hour = models.PositiveSmallIntegerField("ساعت به‌روزرسانی و تطبیق شبانه", default=2)
     manual_refresh_min_minutes = models.PositiveIntegerField(
         "حداقل فاصله دو به‌روزرسانی دستی (دقیقه)", default=15
     )
@@ -69,6 +69,11 @@ class SiteSettings(models.Model):
             ("area", "سطح (متر مربع)"), ("length", "طول (متر)"), ("count", "تعداد (عدد)"),
             ("weight", "وزن (کیلوگرم)"), ("volume", "حجم"), ("other", "سایر"),
         ],
+    )
+    full_reload_every_days = models.PositiveSmallIntegerField(
+        "بازخوانی کامل از راهکاران هر چند روز", default=7,
+        help_text="در به‌روزرسانی شبانه، هر چند روز یک بار همه سال‌ها از نو خوانده می‌شوند. صفر یعنی هیچ‌وقت؛ "
+                  "تطبیق شبانه جمع‌ها در هر حال انجام می‌شود.",
     )
 
     class Meta:
