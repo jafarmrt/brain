@@ -62,7 +62,7 @@ class Command(BaseCommand):
         year = int(end[:4])
         goods = SalesLine.objects.filter(product__kind="product", jyear=year - 1)
 
-        company = goods.aggregate(a=Sum("net_ex_tax"), q=Sum("qty_base", filter=Q(product__uom__family="area")))
+        company = goods.aggregate(a=Sum("net_ex_tax"), q=Sum("qty_base", filter=Q(uom__family="area")))
         Target.objects.create(year=year, amount=int(company["a"] * growth), quantity=round(float(company["q"]) * 1.05, 0))
         for unit in TargetUnit.objects.all():
             scope = goods.filter(sales_org__target_unit=unit)
@@ -75,7 +75,7 @@ class Command(BaseCommand):
         for group in ProductGroup.objects.all():
             scope = goods.filter(product__target_group=group)
             amount = scope.aggregate(a=Sum("net_ex_tax"))["a"] or 0
-            qty = scope.filter(product__uom__family=group.unit_family).aggregate(q=Sum("qty_base"))["q"] or 0
+            qty = scope.filter(uom__family=group.unit_family).aggregate(q=Sum("qty_base"))["q"] or 0
             Target.objects.create(year=year, product_group=group, amount=int(amount * growth), quantity=round(float(qty) * 1.05, 0))
         for agent in Agent.objects.all():
             amount = goods.filter(agent=agent).aggregate(a=Sum("net_ex_tax"))["a"] or 0

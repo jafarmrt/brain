@@ -40,6 +40,18 @@ class SiteSettings(models.Model):
         "حداقل پوشش بهای تمام‌شده (درصد)", default=80,
         help_text="اگر بهای تمام‌شده برای کمتر از این درصد اقلام ثبت شده باشد، سود و حاشیه با هشدار نمایش داده می‌شوند.",
     )
+    replace_max_missing_pct = models.PositiveSmallIntegerField(
+        "حداکثر حذف مجاز در «جایگزینی بازه» (درصد)", default=5,
+        help_text="اگر بیش از این درصد از اقلام موجودِ بازه در فایل تازه نباشد، ورود داده متوقف می‌شود تا حذف را تأیید کنید.",
+    )
+    earliest_year = models.PositiveSmallIntegerField(
+        "قدیمی‌ترین سال معتبر", default=1380,
+        help_text="ردیف‌هایی که تاریخشان پیش از این سال است اشتباه حساب و کنار گذاشته می‌شوند.",
+    )
+    future_days_allowed = models.PositiveSmallIntegerField(
+        "تاریخ آینده تا چند روز پذیرفته شود", default=0,
+        help_text="صفر یعنی فاکتورِ دیرتر از امروز کنار گذاشته می‌شود.",
+    )
     seasonality_history_years = models.PositiveSmallIntegerField(
         "سال‌های پایه الگوی فصلی", default=3,
         help_text="برای محاسبه «جایی که باید تا امروز می‌بودیم» از سهم ماه‌ها در این چند سال گذشته استفاده می‌شود.",
