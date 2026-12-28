@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
-import type { AttainmentResponse, BreakdownResponse, KpiResponse, SeriesRow, TargetResult } from "../api";
+import type { AttainmentResponse, BreakdownResponse, CustomersResponse, DriversResponse, KpiResponse, SeriesRow, TargetResult } from "../api";
 import { BarList } from "../components/BarList";
 import { Card, Delta, Empty, ErrorBox, Loading, PageHead, Status, Tabs } from "../components/bits";
 import { Bullet } from "../components/Bullet";
@@ -13,6 +13,7 @@ import { useApp } from "../context";
 import { filterValueLabel, rememberLabel } from "../dimensions";
 import { faDigits, faNumber, faRange, money, MONTHS, percent, pickMoneyScale, type MoneyScale } from "../format";
 import { useApi, useFilters, useUrlOption } from "../hooks";
+import { explainChange } from "../reasons";
 import { amountText, derivedNote, detailSearch, TARGET_DIMS, type TargetDim } from "../targets";
 
 const KPI_METRICS = ["net_ex_tax", "qty_area", "invoice_count", "customer_count", "discount_pct", "return_ratio"];
@@ -170,6 +171,33 @@ function TrendChart({ year, filters, scale }: { year: number; filters: Record<st
   return <Chart option={option} height="fill" ariaLabel={`خالص بدون مالیات ماهانه، سال ${faDigits(year)} در مقایسه با ${faDigits(year - 1)}`} />;
 }
 
+/** Two questions that come after «are we on plan?»: why did sales change, and which customers went quiet. */
+function Pointers({ filters, scale }: { filters: Record<string, string>; scale: MoneyScale }) {
+  const drivers = useApi<DriversResponse>("drivers/", { ...filters, limit: 1 });
+  const customers = useApi<CustomersResponse>("customers/", { ...filters, limit: 1 });
+  const search = new URLSearchParams(filters).toString();
+  const total = drivers.data?.total;
+  const reason = total && (total.value !== 0 || total.previous !== 0) ? explainChange(total) : null;
+  const overdue = customers.data?.statuses.find((s) => s.name === "overdue");
+  if (!reason && !overdue?.count) return null;
+  return (
+    <div className="grid two pointers">
+      {reason && (
+        <Link className="card pointer" to={{ pathname: "/why", search }}>
+          <Icon name="reason" size={26} /><span><strong>{reason.title}</strong><small>{reason.detail}</small></span><Icon name="chevron" size={18} />
+        </Link>
+      )}
+      {!!overdue?.count && (
+        <Link className="card pointer" to={{ pathname: "/customers", search }}>
+          <Icon name="people" size={26} />
+          <span><strong>{faNumber(overdue.count)} مشتری دیر کرده‌اند</strong><small>بیش از معمولِ خودشان خرید نکرده‌اند؛ خرید سالانه‌شان {money(overdue.amount, scale)} {scale.label} بود.</small></span>
+          <Icon name="chevron" size={18} />
+        </Link>
+      )}
+    </div>
+  );
+}
+
 export function Overview() {
   const { metrics, options } = useApp();
   const { filters, update } = useFilters();
@@ -218,6 +246,8 @@ export function Overview() {
             ),
           )}
         </div>
+
+        <Pointers filters={filters} scale={scale} />
 
         <div className="grid halves">
           <Card className="chart-card" title="روند ماهانه فروش" unit={`خالص بدون مالیات، ${scale.label}${partial ? `؛ ${partial}` : ""}`}

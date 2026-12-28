@@ -80,5 +80,12 @@
 | `GET /api/kpis/?metrics=…` | مقدار هر شاخص، مقدار دوره مشابه پارسال، درصد تغییر، هشدارها |
 | `GET /api/breakdown/?by=…&metrics=…&limit=…` | تفکیک بر اساس هر بُعد (`org`، `channel`، `section`، `target_unit`، `product_group`، `level0`..، `product`، `agent`، `customer`، `customer_since`، `city`، `year`، `month`، …) با مقایسه پارسال |
 | `GET /api/timeseries/?years=…&metrics=…` | سری ماهانه |
+| `GET /api/daily/?year=&month=` | هر روز یک ماه، با جمع از اول ماه در برابر پارسال |
+| `GET /api/matrix/?metrics=…&by=…&across=…` | یک شاخص در دو جهت، با جمع وزنی |
+| `GET /api/drivers/?by=…&compare=product\|level4` | علت تغییر فروش: اثر قیمت، مقدار، ترکیب، کالای آمده و رفته |
+| `GET /api/movers/?by=…&limit=…` | بیشترین کاهش‌ها و افزایش‌های ریالی |
+| `GET /api/customers/?status=overdue\|lost\|new\|active` | وضعیت مشتریان نسبت به ریتم خودشان |
+| `GET /api/customers/<کد>/` | پرونده یک مشتری |
+| `GET /api/lines/?page=&invoice=` و `GET /api/lines.csv` | ریز فاکتورها و خروجی کامل آن |
 | `GET /api/targets/attainment/?year=&month=&dims=&as_of=` | تحقق اهداف؛ `dims=target_unit` یا `product_group` یا `agent` یا `org` یا ترکیبی از آن‌ها؛ `dims=company` برای کل شرکت |
 | `GET /api/data-quality/` | گزارش کیفیت آخرین ورود داده |

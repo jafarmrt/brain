@@ -40,7 +40,7 @@ export const SERIES = ["series-1", "series-2", "series-3", "series-4", "series-5
 export function baseOption(p: Palette): echarts.EChartsCoreOption {
   return {
     textStyle: { fontFamily: "Vazirmatn, Tahoma, sans-serif", color: p["text-secondary"] },
-    grid: { top: 16, bottom: 28, left: 12, right: 12, containLabel: true },
+    grid: { top: 16, bottom: 8, left: 12, right: 12, containLabel: true },
     tooltip: {
       trigger: "axis",
       axisPointer: { type: "line", lineStyle: { color: p["text-muted"] } },

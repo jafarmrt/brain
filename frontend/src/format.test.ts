@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { changeDirection, changeText, columnValue, faDate, faDigits, faNumber, faRange, money, percent, pickMoneyScale } from "./format";
+import { changeDirection, changeText, columnValue, faDate, faDigits, faNumber, faRange, money, percent, pickMoneyScale, pickRowScale } from "./format";
 
 describe("format", () => {
   it("uses Persian digits", () => {
@@ -53,5 +53,12 @@ describe("format", () => {
     expect(changeDirection(10, false)).toBe("bad");
     expect(changeDirection(-3, false)).toBe("good");
     expect(changeDirection(0.01, true)).toBe("flat");
+  });
+});
+
+describe("pickRowScale", () => {
+  it("is one step finer than the totals need", () => {
+    expect(pickRowScale([56e12]).label).toBe("میلیارد ریال");
+    expect(pickRowScale([0]).label).toBe("ریال");
   });
 });

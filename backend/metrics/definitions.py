@@ -154,3 +154,44 @@ def values_without_sales(metrics):
     unknown = {"cost", "net_ex_tax_costed"}
     zeros = {alias: None if alias[len(PREFIX):] in unknown else 0 for alias in aggregates_for(metrics)}
     return finish(metrics, zeros)
+
+
+@dataclass(frozen=True)
+class Term:
+    """A named part of an analysis (not a metric), explained to users the same way."""
+
+    name: str
+    label: str
+    description: str
+
+    def as_dict(self):
+        return {"name": self.name, "label": self.label, "description": self.description}
+
+
+# Why sales changed. The effects of one comparison always add up to the change exactly.
+# p and q are net price per base unit and quantity; 0 is last year, 1 is this year.
+CHANGE_EFFECTS = [
+    Term("quantity", "اثر مقدار",
+         "اگر قیمت‌ها و سهم کالاها مثل پارسال می‌ماند، بیشتر یا کمتر فروختن چقدر فروش را تغییر می‌داد. "
+         "برای هر خانواده واحد (متر مربع، متر و …) جدا حساب و سپس جمع می‌شود."),
+    Term("mix", "اثر ترکیب کالا",
+         "اثر جابه‌جا شدن فروش میان کالاهای گران‌تر و ارزان‌تر، با قیمت‌های پارسال."),
+    Term("price", "اثر قیمت",
+         "(میانگین قیمت امسال − میانگین قیمت پارسال) × مقدار امسال، برای کالاهایی که در هر دو دوره فروش داشته‌اند. "
+         "قیمت پس از تخفیف و بدون مالیات است."),
+    Term("new", "کالاهایی که پارسال فروش نداشتند",
+         "فروش امسالِ کالاهایی که در دوره مشابه پارسال فروشی نداشتند. برایشان قیمت پارسال وجود ندارد."),
+    Term("gone", "کالاهایی که امسال فروش ندارند",
+         "فروش پارسالِ کالاهایی که در این دوره فروشی نداشته‌اند (با علامت منفی)."),
+    Term("other", "برگشتی و اصلاحات",
+         "کالاهایی که در یکی از دو دوره برگشتی‌شان از فروششان بیشتر بوده یا مقدار ندارند، پس قیمتشان قابل محاسبه نیست."),
+]
+
+# Where a customer stands. The limits are settings (SiteSettings, «مشتری»).
+CUSTOMER_STATUSES = [
+    Term("overdue", "دیرکرده", "بیش از حد معمولِ خودش خرید نکرده است؛ هنوز از دست نرفته و جای پیگیری دارد."),
+    Term("lost", "تازه از دست رفته", "در همین دوره از مرز از دست رفتن گذشته است."),
+    Term("new", "مشتری تازه", "نخستین خریدش در همین دوره بوده است."),
+    Term("active", "فعال", "طبق ریتم معمول خودش خرید می‌کند، یا هنوز ریتم مشخصی ندارد."),
+    Term("inactive", "غیرفعال", "پیش از این دوره از مرز از دست رفتن گذشته بود."),
+]

@@ -6,18 +6,24 @@ import { Icon, type IconName } from "./components/Icon";
 import { useApp } from "./context";
 import { faDate } from "./format";
 import { FILTER_KEYS } from "./hooks";
+import { CustomerFile } from "./pages/CustomerFile";
+import { Customers } from "./pages/Customers";
+import { Drivers } from "./pages/Drivers";
 import { Explore } from "./pages/Explore";
 import { Overview } from "./pages/Overview";
 import { Quality } from "./pages/Quality";
 import { Targets } from "./pages/Targets";
 import { Trend } from "./pages/Trend";
 
-const NAV: { to: string; label: string; short: string; icon: IconName; end?: boolean }[] = [
+// On a phone the last page is reached from the data date in the top bar, so the bottom bar keeps room for thumbs.
+const NAV: { to: string; label: string; short: string; icon: IconName; end?: boolean; wide?: boolean }[] = [
   { to: "/", label: "خلاصه", short: "خلاصه", icon: "home", end: true },
   { to: "/targets", label: "هدف و عملکرد", short: "هدف", icon: "target" },
-  { to: "/trend", label: "روند ماهانه", short: "روند", icon: "trend" },
+  { to: "/why", label: "علت تغییر فروش", short: "علت", icon: "reason" },
+  { to: "/customers", label: "مشتریان", short: "مشتری", icon: "people" },
+  { to: "/trend", label: "روند فروش", short: "روند", icon: "trend" },
   { to: "/explore", label: "تحلیل جزئیات", short: "جزئیات", icon: "explore" },
-  { to: "/quality", label: "کیفیت داده", short: "داده", icon: "quality" },
+  { to: "/quality", label: "کیفیت داده", short: "داده", icon: "quality", wide: true },
 ];
 
 type Theme = "auto" | "light" | "dark";
@@ -81,7 +87,10 @@ export function App() {
   const fresh = options?.freshness;
   const empty = !!options && options.years.length === 0 && pathname !== "/quality";
 
-  useEffect(() => window.scrollTo(0, 0), [pathname]);
+  useEffect(() => {
+    // Braces matter: newer browsers return a promise from scrollTo, and React would call it as a clean-up.
+    window.scrollTo(0, 0);
+  }, [pathname]);
 
   return (
     <div className="shell">
@@ -90,7 +99,7 @@ export function App() {
         <span className="brand"><Icon name="bars" size={22} /> تحلیل فروش</span>
         <nav className="sidenav" aria-label="صفحه‌ها">
           {NAV.map((item) => (
-            <NavLink key={item.to} to={{ pathname: item.to, search: carried }} end={item.end}>
+            <NavLink key={item.to} to={{ pathname: item.to, search: carried }} end={item.end} className={item.wide ? "not-phone" : undefined}>
               <Icon name={item.icon} />
               <span className="long">{item.label}</span>
               <span className="short">{item.short}</span>
@@ -101,9 +110,9 @@ export function App() {
       <header className="topbar">
         <span className="brand"><Icon name="bars" size={22} /> تحلیل فروش</span>
         {fresh && !empty && (
-          <span className="freshness" title={fresh.last_import ? `آخرین به‌روزرسانی: ${new Date(fresh.last_import).toLocaleString("fa-IR", { dateStyle: "long", timeStyle: "short" })}` : undefined}>
+          <Link className="freshness" to="/quality" title={fresh.last_import ? `آخرین به‌روزرسانی: ${new Date(fresh.last_import).toLocaleString("fa-IR", { dateStyle: "long", timeStyle: "short" })}` : undefined}>
             داده تا <b>{faDate(fresh.latest_data_date)}</b>
-          </span>
+          </Link>
         )}
         <span className="spacer" />
         {me && <span className="who">{me.name}</span>}
@@ -124,6 +133,9 @@ export function App() {
           <Routes>
             <Route path="/" element={<Overview />} />
             <Route path="/targets" element={<Targets />} />
+            <Route path="/why" element={<Drivers />} />
+            <Route path="/customers" element={<Customers />} />
+            <Route path="/customers/:code" element={<CustomerFile />} />
             <Route path="/trend" element={<Trend />} />
             <Route path="/explore" element={<Explore />} />
             <Route path="/quality" element={<Quality />} />

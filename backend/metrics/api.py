@@ -7,8 +7,9 @@ product_group, level0..level3, agent, customer, city, product (comma lists).
 """
 
 from django.db.models import Max, Min
+from django.http import StreamingHttpResponse
 from rest_framework.decorators import api_view
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.response import Response
 
 from core import jalali
@@ -18,7 +19,7 @@ from targets.attainment import attainment
 from targets.models import ProductGroup, Target, TargetUnit
 from warehouse.models import SalesOrg
 
-from . import definitions, query
+from . import customers, definitions, drivers, query, tables
 
 
 KINDS = {"product", "service", "all"}
@@ -41,6 +42,7 @@ def _params(request):
     _whole_number(params, "year", "سال", 1300, 1500)
     _whole_number(params, "month", "ماه", 1, 12)
     _whole_number(params, "limit", "تعداد ردیف", 0, 1_000_000)
+    _whole_number(params, "page", "صفحه", 1, 1_000_000)
     for key, label in (("target_unit", "واحد هدف"), ("product_group", "گروه کالا")):
         if not all(v.strip().isdecimal() for v in (params.get(key) or "").split(",") if v):
             raise ValidationError(f"«{label}» نامعتبر است: {params[key]}")
@@ -58,6 +60,14 @@ def _params(request):
     if "from" in dates and dates["from"] > dates["to"]:
         raise ValidationError("«از تاریخ» بعد از «تا تاریخ» است.")
     return params
+
+
+def _checked(function, *args, **kwargs):
+    """Call an analysis; an unknown name in the address is the caller's mistake, not a server error."""
+    try:
+        return function(*args, **kwargs)
+    except KeyError as exc:
+        raise ValidationError(str(exc.args[0]))
 
 
 def _metric_names(request, default):
@@ -216,3 +226,70 @@ def data_quality(request):
             for i in batch.issues.all()
         ],
     })
+
+
+LINES_PER_PAGE = 50
+
+
+@api_view(["GET"])
+def sales_drivers(request):
+    """Why sales changed: quantity, mix, price, products that came or went."""
+    params = _params(request)
+    result = _checked(drivers.explain, request.user, params, params.get("by") or "product_group",
+                      params.get("compare") or "product")
+    limit = int(params.get("limit") or 0)
+    if limit:
+        result["rows"] = result["rows"][:limit]
+    return Response(result)
+
+
+@api_view(["GET"])
+def sales_movers(request):
+    """Who and what gained or lost the most, in rials."""
+    params = _params(request)
+    return Response(_checked(drivers.movers, request.user, params, params.get("by") or "customer",
+                             int(params.get("limit") or 8)))
+
+
+@api_view(["GET"])
+def customer_overview(request):
+    params = _params(request)
+    result = _checked(customers.overview, request.user, params, params.get("status") or "overdue")
+    limit = int(params.get("limit") or 0)
+    if limit:
+        result["rows"] = result["rows"][:limit]
+    return Response(result)
+
+
+@api_view(["GET"])
+def customer_profile(request, code):
+    result = customers.profile(request.user, _params(request), code)
+    if result is None:
+        raise NotFound("این مشتری پیدا نشد یا در محدوده دسترسی شما خریدی ندارد.")
+    return Response(result)
+
+
+@api_view(["GET"])
+def sales_matrix(request):
+    params = _params(request)
+    metric = _metric_names(request, "net_ex_tax")[0]
+    return Response(_checked(tables.matrix, request.user, params, metric, params.get("by") or "level2",
+                             params.get("across") or "month_of_year"))
+
+
+@api_view(["GET"])
+def daily_sales(request):
+    return Response(tables.daily(request.user, _params(request)))
+
+
+@api_view(["GET"])
+def invoice_lines(request):
+    params = _params(request)
+    return Response(tables.line_page(request.user, params, int(params.get("page") or 1), LINES_PER_PAGE))
+
+
+@api_view(["GET"])
+def invoice_lines_csv(request):
+    response = StreamingHttpResponse(tables.export_csv(request.user, _params(request)), content_type="text/csv; charset=utf-8")
+    response["Content-Disposition"] = 'attachment; filename="invoice-lines.csv"'
+    return response

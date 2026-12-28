@@ -8,10 +8,12 @@ interface Props {
   scale: MoneyScale;
   onSelect?: (row: BreakdownRow) => void;
   limit?: number;
+  /** Off where the period has no comparable year before it. */
+  showChange?: boolean;
 }
 
 /** Ranked bars: name and numbers on one line, the bar across the full width under them. */
-export function BarList({ rows, metric, scale, onSelect, limit = 8 }: Props) {
+export function BarList({ rows, metric, scale, onSelect, limit = 8, showChange = true }: Props) {
   const shown = rows.slice(0, limit);
   const max = Math.max(0, ...shown.map((r) => r.values[metric.name] ?? 0));
   return (
@@ -24,7 +26,7 @@ export function BarList({ rows, metric, scale, onSelect, limit = 8 }: Props) {
             <span className="name">{row.label}</span>
             <span className="val"><b>{formatted.text}</b></span>
             <span className="share">{percent(row.share_pct, 0)}</span>
-            <Delta change={row.change_pct[metric.name]} higherIsBetter={metric.higher_is_better} />
+            {showChange && <Delta change={row.change_pct[metric.name]} higherIsBetter={metric.higher_is_better} />}
             <span className="bar"><i style={{ width: max > 0 ? `${Math.max(0, (value / max) * 100)}%` : 0 }} /></span>
           </>
         );

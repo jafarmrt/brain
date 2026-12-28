@@ -1,19 +1,32 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 
 import type { SeriesRow } from "../api";
-import { Card, ErrorBox, Loading, PageHead } from "../components/bits";
+import { Card, ErrorBox, Loading, PageHead, Segmented } from "../components/bits";
 import { baseOption, Chart, SERIES, usePalette } from "../components/Chart";
 import { FilterBar, PillSelect } from "../components/FilterBar";
 import { useApp } from "../context";
 import { columnValue, faDigits, metricValue, MONTHS, pickMoneyScale } from "../format";
 import { useApi, useFilters, useUrlOption } from "../hooks";
+import { Daily } from "./Daily";
 
 const TREND_METRICS = ["net_ex_tax", "sales_ex_tax", "returns_ex_tax", "deductions", "discount_pct", "return_ratio",
   "invoice_count", "customer_count", "avg_invoice", "qty_area", "qty_length"];
 const MAX_YEARS = 8;
 const RECENT_YEARS = 6;
 
+/** Months of several years, or the days of one month. */
 export function Trend() {
+  const [view, setView] = useUrlOption("view", "month");
+  const switcher = (
+    <div className="view-row">
+      <Segmented label="نوع نمایش" value={view === "day" ? "day" : "month"} onChange={setView}
+        options={[{ value: "month", label: "ماه به ماه" }, { value: "day", label: "روز به روز" }]} />
+    </div>
+  );
+  return view === "day" ? <Daily switcher={switcher} /> : <Monthly switcher={switcher} />;
+}
+
+function Monthly({ switcher }: { switcher: ReactNode }) {
   const { metrics, options } = useApp();
   const { filters } = useFilters();
   const [metricName, setMetric] = useUrlOption("metric", "net_ex_tax");
@@ -65,8 +78,9 @@ export function Trend() {
 
   return (
     <>
-      <PageHead title="روند ماهانه">مقایسه ماه‌به‌ماه سال‌ها</PageHead>
+      <PageHead title="روند فروش">مقایسه ماه‌به‌ماه سال‌ها</PageHead>
       <FilterBar showPeriod={false} />
+      {switcher}
       <div className="stack">
         <Card
           title={metric?.label ?? ""}

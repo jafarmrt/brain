@@ -1,33 +1,24 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
+
+import { Link } from "react-router-dom";
 
 import type { BreakdownResponse, BreakdownRow } from "../api";
-import { Card, Delta, Empty, ErrorBox, Loading, PageHead } from "../components/bits";
+import { Card, Delta, Empty, ErrorBox, Loading, PageHead, Segmented } from "../components/bits";
 import { FilterBar, PillSelect } from "../components/FilterBar";
 import { Icon } from "../components/Icon";
 import { useApp } from "../context";
 import { dimension, DIMENSION_GROUPS, dimensionLabel, filterValueLabel, nextDimension, rememberLabel } from "../dimensions";
 import { columnValue, faNumber, faRange, pickMoneyScale } from "../format";
 import { useApi, useFilters, useUrlOption } from "../hooks";
+import { downloadCsv, searchable } from "../lists";
+import { InvoiceLines } from "./InvoiceLines";
+import { Matrix } from "./Matrix";
 
 const QUICK = ["target_unit", "product_group", "agent", "customer", "city"];
 const COLUMNS = ["net_ex_tax", "qty_area", "discount_pct", "return_ratio", "invoice_count", "customer_count"];
 const PAGE = 50;
 const SEARCH_FROM = 10; // a shorter list is quicker to read than to search
 
-function downloadCsv(rows: BreakdownRow[], header: string[], cells: (r: BreakdownRow) => (string | number | null)[], name: string) {
-  const escape = (v: string | number | null) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-  const text = [header, ...rows.map(cells)].map((line) => line.map(escape).join(",")).join("\r\n");
-  // BOM so Excel opens Persian text correctly.
-  const blob = new Blob(["\uFEFF" + text], { type: "text/csv;charset=utf-8" });
-  const link = document.createElement("a");
-  link.href = URL.createObjectURL(blob);
-  link.download = name;
-  link.click();
-  URL.revokeObjectURL(link.href);
-}
-
-/** Arabic and Persian keyboards type different ی and ک; names are stored with the Persian ones. */
-const searchable = (text: string) => text.replace(/ي/g, "ی").replace(/ك/g, "ک").toLowerCase();
 
 /** The path taken so far: every step narrows the list, and any earlier step can be reopened. */
 function Trail({ by }: { by: string }) {
@@ -54,7 +45,27 @@ function Trail({ by }: { by: string }) {
   );
 }
 
+type View = "list" | "matrix" | "lines";
+const VIEWS: { value: View; label: string }[] = [
+  { value: "list", label: "فهرست" },
+  { value: "matrix", label: "جدول دوبعدی" },
+  { value: "lines", label: "ریز فاکتورها" },
+];
+
+/** Three ways to look at the same filtered sales; the filters stay when the view changes. */
 export function Explore() {
+  const { search, update } = useFilters();
+  const view = (VIEWS.find((v) => v.value === search.get("view"))?.value ?? "list") as View;
+  const switcher = (
+    <Segmented label="نوع نمایش" value={view} options={VIEWS}
+      onChange={(v) => update({ view: v === "list" ? null : v, by: null, sort: null, limit: null, page: null })} />
+  );
+  if (view === "matrix") return <Matrix switcher={switcher} />;
+  if (view === "lines") return <InvoiceLines switcher={switcher} />;
+  return <List switcher={switcher} />;
+}
+
+function List({ switcher }: { switcher: ReactNode }) {
   const { metrics } = useApp();
   const { filters, update } = useFilters();
   const [by] = useUrlOption("by", "target_unit");
@@ -97,6 +108,12 @@ export function Explore() {
         {data.data && <>{faRange(data.data.period.from, data.data.period.to)}، در مقایسه با {faRange(data.data.previous_period.from, data.data.previous_period.to)}</>}
       </PageHead>
       <FilterBar showChips={false} />
+      <div className="view-row">
+        {switcher}
+        {filters.customer && !filters.customer.includes(",") && (
+          <Link className="more" to={`/customers/${encodeURIComponent(filters.customer)}`}>پرونده این مشتری <Icon name="chevron" size={16} /></Link>
+        )}
+      </div>
       <Trail by={by} />
       <Card
         title={`به تفکیک ${label}`}

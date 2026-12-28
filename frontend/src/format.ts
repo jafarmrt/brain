@@ -40,6 +40,11 @@ export function pickMoneyScale(values: Array<number | null | undefined>): MoneyS
   return MONEY_SCALES.find((s) => max >= s.divisor) ?? MONEY_SCALES[MONEY_SCALES.length - 1];
 }
 
+/** For a page with both totals and single rows: one step finer than the totals need, so the rows stay readable. */
+export function pickRowScale(totals: Array<number | null | undefined>): MoneyScale {
+  return pickMoneyScale(totals.map((v) => (v ?? 0) / 1000));
+}
+
 export function money(value: number | null | undefined, scale: MoneyScale): string {
   if (value === null || value === undefined) return "—";
   const scaled = value / scale.divisor;
@@ -57,6 +62,17 @@ export function columnValue(value: number | null | undefined, unit: string, scal
   const digits = unit === "pct" ? 1 : unit !== "rial" || divisor === 1 ? 0 : columnMax / divisor >= 100 ? 1 : 2;
   const text = new Intl.NumberFormat("fa-IR", { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(value / divisor);
   return unit === "pct" ? `${text}٪` : text;
+}
+
+/** A change with its sign, isolated so the sign stays beside the number in Persian text. */
+export function signed(text: string, value: number): string {
+  const size = text.replace(/^[\u200e\u200f]*[-−]/, "");
+  return value > 0 ? `\u2066+${size}\u2069` : value < 0 ? `\u2066−${size}\u2069` : size;
+}
+
+export function signedMoney(value: number, scale: MoneyScale): string {
+  const text = money(Math.abs(value), scale);
+  return text === faNumber(0) ? text : signed(text, value);
 }
 
 export function percent(value: number | null | undefined, digits = 1): string {

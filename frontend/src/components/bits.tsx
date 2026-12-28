@@ -5,8 +5,12 @@ import { changeDirection, changeText, type Direction } from "../format";
 import { Icon } from "./Icon";
 
 /** A change against last year. `words` spells out the direction («کمتر از پارسال»). */
-export function Delta({ change, higherIsBetter = true, words = false }: { change: number | null | undefined; higherIsBetter?: boolean; words?: boolean }) {
-  const direction: Direction = changeDirection(change, higherIsBetter);
+export function Delta({ change, higherIsBetter = true, words = false, neutral = false }: {
+  change: number | null | undefined; higherIsBetter?: boolean; words?: boolean;
+  /** For a change that is neither good nor bad in itself, such as a price. */
+  neutral?: boolean;
+}) {
+  const direction: Direction = neutral ? "flat" : changeDirection(change, higherIsBetter);
   const known = change !== null && change !== undefined;
   const moved = known && Math.abs(change) >= 0.05;
   const word = !known ? "پارسال داده‌ای نبود" : !moved ? "نسبت به پارسال" : change > 0 ? "بیشتر از پارسال" : "کمتر از پارسال";
@@ -105,7 +109,7 @@ export function Tabs<T extends string>({ value, options, onChange }: {
 }
 
 /** The definition of a metric, shown when a number is clicked. */
-export function MetricInfo({ metric, onClose, extra }: { metric: MetricDef; onClose: () => void; extra?: ReactNode }) {
+export function MetricInfo({ metric, onClose, extra }: { metric: Pick<MetricDef, "label" | "description">; onClose: () => void; extra?: ReactNode }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", onKey);

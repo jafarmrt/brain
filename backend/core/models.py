@@ -1,4 +1,5 @@
 from django.conf import settings
+from django.core.validators import MinValueValidator
 from django.db import models
 
 from .normalize import normalize_text
@@ -69,6 +70,27 @@ class SiteSettings(models.Model):
             ("area", "سطح (متر مربع)"), ("length", "طول (متر)"), ("count", "تعداد (عدد)"),
             ("weight", "وزن (کیلوگرم)"), ("volume", "حجم"), ("other", "سایر"),
         ],
+    )
+
+    customer_rhythm_years = models.PositiveSmallIntegerField(
+        "سال‌های پایه ریتم خرید مشتری", default=3,
+        help_text="فاصله معمول خرید هر مشتری از خریدهای همین چند سال اخیر حساب می‌شود.",
+    )
+    customer_overdue_factor = models.FloatField(
+        "مرز دیرکرد مشتری (چند برابر فاصله معمول)", default=2, validators=[MinValueValidator(1)],
+        help_text="مشتری‌ای که بیش از این چند برابرِ فاصله معمولِ خریدهایش خرید نکرده، «دیرکرده» نشان داده می‌شود.",
+    )
+    customer_overdue_min_days = models.PositiveSmallIntegerField(
+        "حداقل روز بدون خرید برای دیرکرد", default=45,
+        help_text="تا این تعداد روز پس از آخرین خرید، هیچ مشتری‌ای دیرکرده حساب نمی‌شود.",
+    )
+    customer_overdue_min_purchases = models.PositiveSmallIntegerField(
+        "حداقل خرید برای شناختن ریتم مشتری", default=3, validators=[MinValueValidator(2)],
+        help_text="مشتری‌ای که در کمتر از این تعداد روز خرید کرده، فاصله معمول ندارد و دیرکرده حساب نمی‌شود.",
+    )
+    customer_lost_days = models.PositiveSmallIntegerField(
+        "مرز از دست رفتن مشتری (روز بدون خرید)", default=365, validators=[MinValueValidator(1)],
+        help_text="مشتری‌ای که این تعداد روز خرید نکرده، از دست رفته حساب می‌شود.",
     )
 
     class Meta:

@@ -8,7 +8,7 @@ export class ApiError extends Error {
   }
 }
 
-function query(params: Params = {}): string {
+export function query(params: Params = {}): string {
   const search = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
     if (value !== undefined && value !== null && value !== "") search.set(key, String(value));
@@ -88,6 +88,66 @@ export interface BreakdownResponse {
 }
 
 export interface SeriesRow { year: number; month: number; [metric: string]: number | null }
+
+/** A named part of an analysis with its explanation (metrics/definitions.py). */
+export interface Term { name: string; label: string; description: string }
+
+export type Effect = "quantity" | "mix" | "price" | "new" | "gone" | "other";
+
+export interface ChangeSplit {
+  value: number; previous: number; change: number; change_pct: number | null; effects: Record<Effect, number>;
+  /** Of goods sold in both periods. */
+  price_change_pct: number | null; quantity_change_pct: number | null; comparable_pct: number | null;
+}
+
+export interface DriversResponse {
+  period: PeriodRange; previous_period: PeriodRange; by: string; compare: string; definitions: Term[];
+  total: ChangeSplit; count: number; rows: (ChangeSplit & { label: string; filter: Record<string, string | number> | null })[];
+}
+
+export interface Mover {
+  label: string; filter: Record<string, string | number> | null; value: number; previous: number; change: number; change_pct: number | null;
+}
+export interface MoverSide { count: number; total: number; rows: Mover[] }
+export interface MoversResponse { period: PeriodRange; previous_period: PeriodRange; by: string; up: MoverSide; down: MoverSide }
+
+export interface CustomerRules { overdue_factor: number; overdue_min_days: number; overdue_min_purchases: number; lost_days: number }
+
+export interface CustomerRow {
+  code: string; name: string; city: string; agent: string | null; last: string; days_since: number;
+  interval_days: number | null; year_amount: number;
+}
+
+export interface CustomersResponse {
+  as_of: string; from: string; status: string; rules: CustomerRules;
+  statuses: (Term & { count: number; amount: number })[];
+  agents: { agent: string | null; label: string; overdue: number; lost: number; customers: number; amount: number }[];
+  count: number; rows: CustomerRow[];
+}
+
+export interface CustomerProfile {
+  code: string; name: string; city: string; since_year: number | null; agent: string | null; status: Term;
+  as_of: string; first: string; last: string; days_since: number; interval_days: number | null; year_amount: number;
+  rules: CustomerRules; metrics: string[]; total: Record<string, number | null>;
+  years: { year: number; values: Record<string, number | null> }[];
+}
+
+export interface MatrixResponse {
+  period: PeriodRange; metric: string; by: string; across: string; total: number | null; count: number;
+  columns: { label: string; total: number | null }[]; hidden_columns: number;
+  rows: { label: string; filter: Record<string, string | number> | null; total: number | null; cells: (number | null | undefined)[] }[];
+}
+
+export interface DailyResponse {
+  year: number; month: number; to_day: number; total: number | null; previous: number | null; change_pct: number | null; previous_full: number;
+  days: { day: number; weekday: string; value: number | null; running: number | null; running_previous: number }[];
+}
+
+export interface LinesResponse {
+  period: PeriodRange; count: number; page: number; page_size: number; total: number | null;
+  columns: { name: string; label: string; kind: "date" | "text" | "number" | "rial" }[];
+  rows: (string | number | null)[][];
+}
 
 export interface TargetBlock {
   target: number; actual: number; attainment_pct: number | null; expected_to_date: number;
