@@ -13,7 +13,8 @@ class SiteSettingsAdmin(admin.ModelAdmin):
         ("اهداف", {"fields": ["target_measure", "pace_warning_pct", "seasonality_history_years",
                               "targets_include_services", "default_quantity_family"]}),
         ("به‌روزرسانی داده", {"fields": ["refresh_every_hours", "refresh_work_hours_start", "refresh_work_hours_end",
-                                         "nightly_refresh_hour", "manual_refresh_min_minutes", "reload_window_days"]}),
+                                         "nightly_refresh_hour", "manual_refresh_min_minutes", "reload_window_days",
+                                         "full_reload_every_days"]}),
         ("کیفیت داده", {"fields": ["cost_coverage_warning_pct", "replace_max_missing_pct", "earliest_year",
                                     "future_days_allowed"]}),
     ]

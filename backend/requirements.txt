@@ -7,3 +7,4 @@ numpy>=2,<3
 psycopg[binary]>=3.2,<4
 gunicorn>=23,<24
 whitenoise>=6.7,<7
+pymssql>=2.3.2,<3

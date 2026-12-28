@@ -76,4 +76,4 @@ def check_columns(columns):
     present = {normalize_text(c) for c in columns}
     missing = [c for c in REQUIRED_SOURCES if normalize_text(c) not in present]
     if missing:
-        raise ContractError("ستون‌های لازم در فایل نیست: " + "، ".join(missing))
+        raise ContractError("ستون‌های لازم در داده نیست: " + "، ".join(missing))

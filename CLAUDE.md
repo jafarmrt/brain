@@ -10,7 +10,8 @@ Brain: sales analytics and decision support for a company whose ERP is Rahkaran.
 
 ## Architecture rules
 
-- **One source contract.** Every source (Excel now, Rahkaran SQL view later) returns the columns in `ingest/contract.py`; nothing downstream knows the source. A new column needs a line in the contract and in `docs/data-contract.md`.
+- **One source contract.** Every source (Excel, the Rahkaran SQL view) returns the columns in `ingest/contract.py`; nothing downstream knows the source. A new column needs a line in the contract and in `docs/data-contract.md`.
+- **Rahkaran is read-only and its schema is unknown here.** `ingest/rahkaran.py` only sends SELECT to one configured view; never write Rahkaran table names, the server or a login into the repo. Driver errors go through `_explained`, because their text can name the server and user. All reads run in `run_scheduler` (`ingest/sync.py`), never in a web request.
 - **One definition per KPI.** Metrics live only in `metrics/definitions.py` (label, description shown to users, formula). Views and the front end never compute a KPI themselves.
 - **Normalise at the door.** All text goes through `core.normalize` (Arabic ي/ك, digits, spacing) and the admin `ValueAlias` table during import.
 - **Only three sales-structure columns are stored**: organisation (branch) → channel → section. «گروه فروش», «حوزه فروش» and «حوزه فروش اصلی» are derived; see `docs/data-contract.md`.
