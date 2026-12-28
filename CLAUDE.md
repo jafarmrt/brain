@@ -17,7 +17,8 @@ Brain: sales analytics and decision support for a company whose ERP is Rahkaran.
 - **Quantities are added up only within one unit family** (`core.UnitOfMeasure.family`); `qty_base` is in the family's base unit.
 - **Services are separate from goods** (`Product.kind`, from `SiteSettings.service_level0_values`); metrics default to `kind=product`.
 - **Everything the business may change is a setting** (`core.SiteSettings`, admin tables), never a constant.
-- **Branch access** (`core.AccessScope`) is applied in `metrics.query.scoped_lines`; every new query must start there.
+- **Branch access** (`core.AccessScope`) is applied in `metrics.query.scoped_lines`; every new query must start there. Targets go through `targets.attainment.visible_scopes`; free-text samples and messages are only for users without a branch limit.
+- **A setting that changes stored values** (services, unit factors, aliases) must also be applied to existing rows in `warehouse/recompute.py`; uploaded files are not kept.
 - Admin labels, verbose names and help texts are Persian.
 
 ## Front end (`frontend/`)

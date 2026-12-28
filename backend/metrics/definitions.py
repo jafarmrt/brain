@@ -8,10 +8,12 @@ when they click a number.
 from dataclasses import dataclass, field
 
 from django.db.models import Count, F, FloatField, Q, Sum
+from django.db.models.functions import Abs
 
 SALE = Q(is_return=False)
 RETURN = Q(is_return=True)
-COSTED = Q(unit_cost__isnull=False)
+# A zero unit cost means "not recorded yet", not "free".
+COSTED = Q(unit_cost__isnull=False) & ~Q(unit_cost=0)
 
 BASE_AGGREGATES = {
     "gross": Sum("gross"),
@@ -28,11 +30,14 @@ BASE_AGGREGATES = {
     "customer_count": Count("customer", distinct=True, filter=SALE),
     "product_count": Count("product", distinct=True, filter=SALE),
     "line_count": Count("id"),
-    "qty_area": Sum("qty_base", filter=Q(product__uom__family="area")),
-    "qty_length": Sum("qty_base", filter=Q(product__uom__family="length")),
-    "qty_count": Sum("qty_base", filter=Q(product__uom__family="count")),
-    "qty_weight": Sum("qty_base", filter=Q(product__uom__family="weight")),
-    "cost": Sum(F("unit_cost") * F("qty"), output_field=FloatField(), filter=COSTED),
+    "qty_area": Sum("qty_base", filter=Q(uom__family="area")),
+    "qty_length": Sum("qty_base", filter=Q(uom__family="length")),
+    "qty_count": Sum("qty_base", filter=Q(uom__family="count")),
+    "qty_weight": Sum("qty_base", filter=Q(uom__family="weight")),
+    # The source stores unit cost negative on invoices and positive on returns.
+    # Its size times the signed quantity adds cost for sales and takes it back
+    # for returns, whichever sign convention the source uses.
+    "cost": Sum(Abs(F("unit_cost")) * F("qty"), output_field=FloatField(), filter=COSTED),
     "net_ex_tax_costed": Sum("net_ex_tax", filter=COSTED),
 }
 
@@ -102,7 +107,7 @@ METRICS = [
            "سهم مبلغی از فروش که بهای تمام‌شده‌اش ثبت شده. سود و حاشیه فقط برای همین سهم معتبر است.",
            ("net_ex_tax_costed", "net_ex_tax"), lambda v: _ratio(v["net_ex_tax_costed"], v["net_ex_tax"])),
     Metric("gross_margin", "سود ناخالص (اقلام دارای بهای تمام‌شده)", "Gross margin (costed lines)", "rial",
-           "خالص بدون مالیات − (فی بهای تمام‌شده × مقدار)، فقط اقلامی که بهای تمام‌شده دارند.",
+           "خالص بدون مالیات − (فی بهای تمام‌شده × مقدار)، بهای برگشتی‌ها کم می‌شود؛ فقط اقلامی که بهای تمام‌شده دارند.",
            ("net_ex_tax_costed", "cost"),
            lambda v: None if v["net_ex_tax_costed"] is None else float(v["net_ex_tax_costed"]) - float(v["cost"] or 0)),
     Metric("margin_pct", "حاشیه سود ناخالص", "Gross margin %", "pct",
@@ -142,3 +147,10 @@ def finish(metrics, values):
             value = float(value)
         out[metric.name] = value
     return out
+
+
+def values_without_sales(metrics):
+    """Metric values of a scope with no invoice lines: sums are 0, ratios unknown."""
+    unknown = {"cost", "net_ex_tax_costed"}
+    zeros = {alias: None if alias[len(PREFIX):] in unknown else 0 for alias in aggregates_for(metrics)}
+    return finish(metrics, zeros)

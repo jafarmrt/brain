@@ -19,6 +19,11 @@ class UploadForm(forms.Form):
     mode = forms.ChoiceField(label="روش", choices=ImportBatch.MODE_CHOICES, initial="upsert",
                              help_text="«جایگزینی کامل بازه» همه اقلام بین اولین و آخرین تاریخ فایل را پاک و از نو بارگذاری می‌کند.")
 
+    confirm_delete = forms.BooleanField(
+        label="حذف را تأیید می‌کنم", required=False,
+        help_text="فقط برای «جایگزینی کامل بازه» و فقط وقتی لازم است که برنامه پیش از حذف زیاد متوقف شده باشد.",
+    )
+
     def clean_file(self):
         upload = self.cleaned_data["file"]
         if not upload.name.lower().endswith(".xlsx"):
@@ -61,7 +66,8 @@ class ImportBatchAdmin(admin.ModelAdmin):
                     out.write(chunk)
             try:
                 batch = run_import(ExcelSource(path), mode=form.cleaned_data["mode"],
-                                   user=request.user, file_name=upload.name)
+                                   user=request.user, file_name=upload.name,
+                                   confirm_delete=form.cleaned_data["confirm_delete"])
             finally:
                 path.unlink(missing_ok=True)  # the source file is not kept
             level = {"success": messages.SUCCESS, "warning": messages.WARNING}.get(batch.status, messages.ERROR)

@@ -67,6 +67,21 @@ def year_bounds(year):
     return month_bounds(year, 1)[0], month_bounds(year, 12)[1]
 
 
+def previous_year_range(start, end):
+    """The same period one year earlier.
+
+    A period that ends on the last day of a month ends on the last day of that
+    month a year earlier too, so 30 Esfand of a leap year is not left out.
+    """
+    day = end.day
+    if day == month_length(end.year, end.month):
+        day = month_length(end.year - 1, end.month)
+    return (
+        clamp(start.year - 1, start.month, start.day),
+        clamp(end.year - 1, end.month, day),
+    )
+
+
 def day_of_year(jdate):
     """1-based day number inside the Jalali year."""
     return (jdate.togregorian() - jdatetime.date(jdate.year, 1, 1).togregorian()).days + 1

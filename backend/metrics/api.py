@@ -21,8 +21,43 @@ from warehouse.models import SalesOrg
 from . import definitions, query
 
 
+KINDS = {"product", "service", "all"}
+
+
+def _whole_number(params, key, label, low, high):
+    if not params.get(key):
+        return
+    try:
+        valid = low <= int(params[key]) <= high
+    except ValueError:
+        valid = False
+    if not valid:
+        raise ValidationError(f"«{label}» نامعتبر است: {params[key]}")
+
+
 def _params(request):
-    return {key: request.query_params.get(key) for key in request.query_params}
+    """Query parameters, checked: a bad address gets an explanation, not a server error."""
+    params = {key: request.query_params.get(key) for key in request.query_params}
+    _whole_number(params, "year", "سال", 1300, 1500)
+    _whole_number(params, "month", "ماه", 1, 12)
+    _whole_number(params, "limit", "تعداد ردیف", 0, 1_000_000)
+    for key, label in (("target_unit", "واحد هدف"), ("product_group", "گروه کالا")):
+        if not all(v.strip().isdecimal() for v in (params.get(key) or "").split(",") if v):
+            raise ValidationError(f"«{label}» نامعتبر است: {params[key]}")
+    if params.get("kind") and params["kind"] not in KINDS:
+        raise ValidationError(f"«نوع» نامعتبر است: {params['kind']}")
+    dates = {}
+    for key, label in (("from", "از تاریخ"), ("to", "تا تاریخ"), ("as_of", "تا امروز")):
+        if params.get(key):
+            try:
+                dates[key] = jalali.parse(params[key])
+            except ValueError:
+                raise ValidationError(f"«{label}» نامعتبر است: {params[key]}")
+    if ("from" in dates) != ("to" in dates):
+        raise ValidationError("«از تاریخ» و «تا تاریخ» باید با هم بیایند.")
+    if "from" in dates and dates["from"] > dates["to"]:
+        raise ValidationError("«از تاریخ» بعد از «تا تاریخ» است.")
+    return params
 
 
 def _metric_names(request, default):
@@ -67,15 +102,17 @@ def metric_catalogue(request):
 def filter_options(request):
     orgs = allowed_orgs(request.user)
     sales_orgs = SalesOrg.objects.all()
+    units = TargetUnit.objects.filter(is_active=True)
     if orgs is not None:
         sales_orgs = sales_orgs.filter(org__in=orgs)
+        units = units.filter(sales_orgs__org__in=orgs).distinct()
     lines = query.scoped_lines(request.user)
     span = lines.aggregate(first=Min("jyear"), last=Max("jyear"))
     return Response({
         "years": list(range(span["first"], span["last"] + 1)) if span["first"] else [],
         "months": [{"value": i + 1, "label": name} for i, name in enumerate(jalali.MONTH_NAMES)],
         "sales_orgs": [{"org": s.org, "channel": s.channel, "section": s.section} for s in sales_orgs],
-        "target_units": [{"id": u.id, "name": u.name} for u in TargetUnit.objects.filter(is_active=True)],
+        "target_units": [{"id": u.id, "name": u.name} for u in units],
         "product_groups": [{"id": g.id, "name": g.name} for g in ProductGroup.objects.filter(is_active=True)],
         "level0": sorted({v for v in lines.values_list("product__level0", flat=True).distinct() if v}),
         "freshness": _freshness(),
@@ -85,8 +122,9 @@ def filter_options(request):
 @api_view(["GET"])
 def kpis(request):
     names = _metric_names(request, "net_ex_tax,sales_ex_tax,returns_ex_tax,discount_pct,return_ratio,invoice_count,customer_count,qty_area")
-    result = query.kpis(request.user, _params(request), names)
-    coverage = query.compute(["cost_coverage_pct"], query.lines(request.user, _params(request), query.resolve_period(_params(request))))
+    params = _params(request)
+    result = query.kpis(request.user, params, names)
+    coverage = query.compute(["cost_coverage_pct"], query.lines(request.user, params, query.resolve_period(params)))
     settings = SiteSettings.load()
     result["warnings"] = []
     if any(n in names for n in ("gross_margin", "margin_pct")):
@@ -105,36 +143,24 @@ def breakdown(request):
     params = _params(request)
     by = [b for b in (params.get("by") or "channel").split(",") if b]
     names = _metric_names(request, "net_ex_tax")
-    period = query.resolve_period(params)
     try:
-        rows = query.compute(names, query.lines(request.user, params, period), group_by=by)
-        previous = query.compute(names, query.lines(request.user, params, period.previous_year()), group_by=by)
+        result = query.breakdown(request.user, params, names, by)
     except KeyError as exc:
         raise ValidationError(str(exc.args[0]))
-    total = query.compute(names, query.lines(request.user, params, period))
-    previous_by_key = {tuple(r["key"].values()): r["values"] for r in previous}
-    sort_metric = names[0]
-    for row in rows:
-        before = previous_by_key.get(tuple(row["key"].values()), {})
-        row["label"] = query.row_label(row["key"])
-        row["filter"] = query.row_filter(by, row["key"])
-        row["previous"] = {n: before.get(n) for n in names}
-        row["change_pct"] = {n: query.change_pct(row["values"][n], before.get(n)) for n in names}
-        value, whole = row["values"][sort_metric], total[sort_metric]
-        row["share_pct"] = value / whole * 100 if value is not None and whole else None
-    rows.sort(key=lambda r: r["values"][sort_metric] or 0, reverse=True)
     limit = int(params.get("limit") or 0)
-    return Response({
-        "period": period.as_dict(), "previous_period": period.previous_year().as_dict(), "by": by,
-        "metrics": names, "total": total, "count": len(rows), "rows": rows[:limit] if limit else rows,
-    })
+    if limit:
+        result["rows"] = result["rows"][:limit]
+    return Response(result)
 
 
 @api_view(["GET"])
 def timeseries(request):
     params = _params(request)
     names = _metric_names(request, "net_ex_tax")
-    years = [int(y) for y in (params.get("years") or "").split(",") if y]
+    try:
+        years = [int(y) for y in (params.get("years") or "").split(",") if y]
+    except ValueError:
+        raise ValidationError(f"«سال‌ها» نامعتبر است: {params['years']}")
     qs = query.apply_filters(query.scoped_lines(request.user), params)
     if years:
         qs = qs.filter(jyear__in=years)
@@ -173,16 +199,20 @@ def data_quality(request):
     batch = ImportBatch.objects.order_by("-started_at").first()
     if batch is None:
         return Response({"batch": None, "issues": []})
+    # Samples and messages quote values of any branch, so only people who may
+    # see every branch get them.
+    unrestricted = allowed_orgs(request.user) is None
     return Response({
         "batch": {
             "id": batch.id, "source": batch.get_source_display(), "status": batch.status,
             "status_label": batch.get_status_display(), "rows_read": batch.rows_read,
             "rows_loaded": batch.rows_loaded, "rows_rejected": batch.rows_rejected,
             "finished_at": batch.finished_at.isoformat() if batch.finished_at else None,
-            "message": batch.message,
+            "message": batch.message if unrestricted else "",
         },
         "issues": [
-            {"severity": i.severity, "code": i.code, "message": i.message, "count": i.count, "samples": i.samples}
+            {"severity": i.severity, "code": i.code, "message": i.message, "count": i.count,
+             "samples": i.samples if unrestricted else []}
             for i in batch.issues.all()
         ],
     })

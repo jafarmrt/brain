@@ -5,21 +5,23 @@
                               DataQualityIssue rows (shown in the admin)
 """
 
+import datetime
 import logging
 from collections import defaultdict
 from decimal import Decimal
 
 import pandas as pd
 from django.db import transaction
+from django.db.models import Max
 from django.utils import timezone
 
 from core import jalali
 from core.models import SiteSettings, UnitOfMeasure, ValueAlias
-from core.normalize import is_missing, normalize_code, normalize_text
+from core.normalize import is_missing, normalize_code, normalize_text, parse_number
 from targets.mapping import apply_all as apply_target_mappings
 from warehouse.models import Agent, Customer, Product, SalesLine, SalesOrg
 
-from .contract import RETURN_DOC_TYPES, ContractError
+from .contract import BY_FIELD, RETURN_DOC_TYPES, SALE_DOC_TYPES, ContractError
 from .models import DataQualityIssue, ImportBatch
 
 log = logging.getLogger(__name__)
@@ -38,8 +40,19 @@ REQUIRED_FIELDS = [
     "line_id", "invoice_no", "date", "product_code", "customer_code", "org", "channel",
     "section", "qty", "gross", "net", "net_ex_tax",
 ]
+# Blank means zero, but text that is not a number must never be read as zero.
+ZERO_IF_BLANK = ["additions", "deductions"]
 ALIAS_FIELD_FOR = {f"level{i}": "level" for i in range(6)}
 CHUNK = 5000
+
+
+class ConfirmationNeeded(ContractError):
+    """The import would delete more than expected; nothing has been changed."""
+
+
+def _label(field):
+    column = BY_FIELD.get(field)
+    return column.source if column else field
 
 
 class IssueLog:
@@ -97,9 +110,38 @@ def normalise(frame, issues):
         issues.add("info", "normalised", "مقادیری که یکسان‌سازی شدند (ی/ک عربی، فاصله، ارقام، معادل‌ها)", changed)
     for field in CODE_FIELDS:
         frame[field] = _map_unique(frame[field], normalize_code) if field in frame else None
+    unreadable = {}
     for field in NUMBER_FIELDS:
-        frame[field] = pd.to_numeric(frame[field], errors="coerce") if field in frame else float("nan")
-    return frame
+        if field not in frame:
+            frame[field] = float("nan")
+            continue
+        frame[field], bad = _numbers(frame[field])
+        if bad:
+            required = field in REQUIRED_FIELDS or field in ZERO_IF_BLANK
+            issues.add(
+                "error" if required else "warning", f"bad_number_{field}",
+                f"مقدار ستون «{_label(field)}» عدد نیست؛ "
+                + ("ردیف کنار گذاشته شد" if required else "خالی در نظر گرفته شد"),
+                len(bad), sorted({str(v) for v in bad.values()}),
+            )
+            unreadable[field] = list(bad)
+    return frame, unreadable
+
+
+def _numbers(series):
+    """(numeric series, {index: original value} of cells that are not numbers)."""
+    numeric = pd.to_numeric(series, errors="coerce").astype("float64")
+    numeric = numeric.where(numeric.abs() != float("inf"))
+    bad = {}
+    for index, value in series[numeric.isna() & series.notna()].items():
+        try:
+            number = parse_number(value)
+        except ValueError:
+            bad[index] = value
+            continue
+        if number is not None:
+            numeric.at[index] = number
+    return numeric, bad
 
 
 def _parse_date(value):
@@ -110,19 +152,38 @@ def _parse_date(value):
     return (jdate.togregorian(), jdate.year, jdate.month, jdate.day)
 
 
-def validate(frame, issues):
+def validate(frame, issues, unreadable, settings):
+    """Reject rows that cannot be loaded; unreadable: {field: rows whose value is not a number}."""
     parsed = _map_unique(frame["date"], _parse_date)
     bad_dates = parsed.isna() & frame["date"].notna()
     if bad_dates.any():
         issues.add("error", "bad_date", "تاریخ نامعتبر", bad_dates.sum(), frame.loc[bad_dates, "date"].unique())
-    frame = frame.assign(parsed_date=parsed)
+    # One mistyped year would move "today" for every report and widen the
+    # range that «جایگزینی بازه» deletes, so impossible dates never get in.
+    latest = timezone.localdate() + datetime.timedelta(days=settings.future_days_allowed)
+    impossible = parsed.map(lambda d: d is not None and not is_missing(d)
+                            and (d[0] > latest or d[1] < settings.earliest_year)).astype(bool)
+    if impossible.any():
+        issues.add("error", "date_out_of_range",
+                   f"تاریخ دیرتر از امروز یا پیش از سال {settings.earliest_year}؛ ردیف کنار گذاشته شد",
+                   impossible.sum(), frame.loc[impossible, "date"].unique())
+    frame = frame.assign(parsed_date=parsed.where(~impossible, None))
 
-    missing = pd.Series(False, index=frame.index)
+    known_type = frame["doc_type"].isin(SALE_DOC_TYPES | RETURN_DOC_TYPES)
+    if not known_type.all():
+        names = ["(خالی)" if is_missing(name) else name for name in frame.loc[~known_type, "doc_type"].unique()]
+        issues.add("error", "unknown_doc_type",
+                   "نوع سند نه «فاکتور» است نه «فاکتور برگشتی»؛ ردیف کنار گذاشته شد", (~known_type).sum(), names)
+
+    missing = ~known_type
+    for field in ZERO_IF_BLANK:
+        missing |= frame.index.isin(unreadable.get(field, []))
     for field in REQUIRED_FIELDS:
         column = "parsed_date" if field == "date" else field
         empty = frame[column].isna()
-        if empty.any():
-            issues.add("error", f"missing_{field}", f"ردیف بدون مقدار «{field}» کنار گذاشته شد", empty.sum())
+        blank = frame[field].isna() & ~frame.index.isin(unreadable.get(field, []))
+        if blank.any():
+            issues.add("error", f"missing_{field}", f"ردیف بدون مقدار «{_label(field)}» کنار گذاشته شد", blank.sum())
         missing |= empty
     rejected = int(missing.sum())
     frame = frame[~missing]
@@ -140,18 +201,43 @@ def validate(frame, issues):
                    frame.loc[wrong_sign, "line_id"].unique())
     frame = frame.assign(is_return=is_return)
 
-    for field in ("additions", "deductions"):
+    for field in ZERO_IF_BLANK:
         frame[field] = frame[field].fillna(0)
     arithmetic = (frame["gross"] + frame["additions"] - frame["deductions"] - frame["net"]).abs() > 1
     if arithmetic.any():
         issues.add("warning", "amount_mismatch", "ناخالص + اضافات − کسورات با خالص برابر نیست",
                    arithmetic.sum(), frame.loc[arithmetic, "line_id"].unique())
 
+    _check_consistency(frame, issues)
+
     group_differs = frame["sales_group"].notna() & (frame["sales_group"] != frame["section"])
     if group_differs.any():
         issues.add("info", "group_differs", "«گروه فروش» با «بخش فروش» فرق دارد", group_differs.sum(),
                    frame.loc[group_differs, "sales_group"].unique())
     return frame, rejected
+
+
+def _check_consistency(frame, issues):
+    """Warnings about values that load fine but would distort a report."""
+    # Net excl. tax lies between "gross − deductions" (all additions are tax)
+    # and the net amount (no tax); returns mirror this below zero.
+    before_tax = frame["gross"] - frame["deductions"]
+    low = before_tax.combine(frame["net"], min) - 1
+    high = before_tax.combine(frame["net"], max) + 1
+    checks = [
+        ("ex_tax_mismatch", (frame["net_ex_tax"] < low) | (frame["net_ex_tax"] > high),
+         "«خالص بدون مالیات» با ناخالص، کسورات و خالص جور نیست"),
+        ("qty_sign_mismatch", (frame["is_return"] & (frame["qty"] > 0)) | (~frame["is_return"] & (frame["qty"] < 0)),
+         "علامت مقدار با نوع سند جور نیست"),
+        ("factor_mismatch",
+         (frame["qty"] * frame["conv_factor"] - frame["qty2"]).abs() > 0.01 * frame["qty2"].abs() + 0.01,
+         "مقدار × ضریب تبدیل با «مقدار 2» برابر نیست؛ مقدار × ضریب به کار رفت"),
+        ("missing_level0", frame["level0"].isna(), "ردیف بدون «سطح صفر»؛ کالا حساب شد، نه خدمات"),
+        ("missing_uom", frame["uom"].isna(), "ردیف بدون «واحد سنجش»؛ در جمع مقدارها نمی‌آید"),
+    ]
+    for code, mask, message in checks:
+        if mask.any():
+            issues.add("warning", code, message, mask.sum(), frame.loc[mask, "line_id"].unique())
 
 
 def _units(frame, issues):
@@ -187,15 +273,18 @@ def _qty_base(row, units):
     return row.qty
 
 
-def _upsert(model, key, records, fields):
-    """Create missing rows and update changed ones; returns {key: instance}."""
+def _upsert(model, key, records, fields, keep=()):
+    """Create missing rows and update changed ones; returns {key: instance}.
+
+    Existing rows whose key is in `keep` are left as they are.
+    """
     existing = {getattr(o, key): o for o in model.objects.filter(**{f"{key}__in": list(records)})}
     to_create, to_update = [], []
     for value, data in records.items():
         obj = existing.get(value)
         if obj is None:
             to_create.append(model(**{key: value}, **data))
-        elif any(getattr(obj, f) != data[f] for f in fields):
+        elif value not in keep and any(getattr(obj, f) != data[f] for f in fields):
             for f in fields:
                 setattr(obj, f, data[f])
             to_update.append(obj)
@@ -207,6 +296,19 @@ def _upsert(model, key, records, fields):
 
 def _text(value):
     return "" if is_missing(value) else str(value)
+
+
+def _newer_in_warehouse(lookup, last):
+    """Codes whose latest stored invoice is later than the latest one in the file.
+
+    Loading an old year must not bring back old names and product groups.
+    """
+    in_file = {getattr(r, lookup.replace("__", "_")): r.parsed_date[0] for r in last.itertuples()}
+    stored = (
+        SalesLine.objects.filter(**{f"{lookup}__in": list(in_file)})
+        .order_by().values_list(lookup).annotate(latest=Max("date"))
+    )
+    return {code for code, latest in stored if latest > in_file[code]}
 
 
 def load_dimensions(frame, units, settings):
@@ -225,6 +327,7 @@ def load_dimensions(frame, units, settings):
             for r in last.itertuples()
         },
         ["name", "level0", "level1", "level2", "level3", "level4", "level5", "uom", "is_active", "kind"],
+        keep=_newer_in_warehouse("product__code", last),
     )
     last = frame.sort_values("parsed_date").groupby("customer_code").tail(1)
     customers = _upsert(
@@ -239,6 +342,7 @@ def load_dimensions(frame, units, settings):
             for r in last.itertuples()
         },
         ["name", "since_year", "city", "last_agent"],
+        keep=_newer_in_warehouse("customer__code", last),
     )
     agents = _upsert(Agent, "name", {name: {} for name in frame["agent"].dropna().unique()}, [])
     orgs = {}
@@ -265,7 +369,9 @@ def build_lines(frame, units, products, customers, agents, orgs, batch):
             agent=agents.get(r.agent) if not is_missing(r.agent) else None,
             sales_org=orgs[(r.org, r.channel, r.section)],
             city=_text(r.city), warehouse=_text(r.warehouse), installer=_text(r.installer),
-            qty=_decimal(r.qty), qty_base=_decimal(_qty_base(r, units)),
+            qty=_decimal(r.qty), uom=units.get(r.uom),
+            conv_factor=None if is_missing(r.conv_factor) or not r.conv_factor else float(r.conv_factor),
+            qty2=None if is_missing(r.qty2) else _decimal(r.qty2), qty_base=_decimal(_qty_base(r, units)),
             unit_price=_int(r.unit_price), gross=_int(r.gross), additions=_int(r.additions) or 0,
             deductions=_int(r.deductions) or 0, net=_int(r.net), net_ex_tax=_int(r.net_ex_tax),
             unit_cost=None if is_missing(r.unit_cost) else float(r.unit_cost),
@@ -278,7 +384,7 @@ def coverage_issues(frame, issues, settings):
     goods = frame[~frame["level0"].isin(services)]
     if goods.empty:
         return
-    covered = goods["unit_cost"].notna()
+    covered = goods["unit_cost"].notna() & (goods["unit_cost"] != 0)
     pct_lines = 100 * covered.mean()
     total = goods["net_ex_tax"].abs().sum()
     pct_amount = 100 * goods.loc[covered, "net_ex_tax"].abs().sum() / total if total else 0
@@ -299,38 +405,91 @@ def mapping_issues(issues):
                    unmapped.values_list("name", flat=True)[:10])
 
 
-def run_import(source, *, mode="upsert", user=None, file_name=""):
-    """Run one import and return the ImportBatch (its issues explain the result)."""
+def _missing_from_file(frame, batch):
+    """Line ids stored in the file's date range that the file does not contain."""
+    stored = SalesLine.objects.filter(date__range=(batch.date_from, batch.date_to))
+    in_file = set(frame["line_id"])
+    lines = {line_id: org for line_id, org in stored.values_list("line_id", "sales_org__org")}
+    return len(lines), {line_id: org for line_id, org in lines.items() if line_id not in in_file}
+
+
+def _check_replace(frame, batch, issues, settings, confirmed):
+    """Stop «جایگزینی بازه» before it deletes sales the file merely leaves out."""
+    stored, missing = _missing_from_file(frame, batch)
+    if not missing:
+        return
+    issues.add("info", "lines_missing", "اقلامی که در این بازه بودند و در فایل تازه نیستند",
+               len(missing), sorted(missing))
+    if confirmed:
+        return
+    reasons = []
+    other_orgs = sorted(set(missing.values()) - set(frame["org"]))
+    if other_orgs:
+        reasons.append("فایل برای این شعبه‌ها ردیفی ندارد: " + "، ".join(other_orgs))
+    if batch.rows_rejected:
+        reasons.append(f"{batch.rows_rejected} ردیف فایل خطا داشت و کنار گذاشته شد")
+    pct = 100 * len(missing) / stored
+    if pct > settings.replace_max_missing_pct:
+        reasons.append(f"{pct:.0f}٪ اقلام موجود این بازه در فایل نیست")
+    if reasons:
+        first, last = (jalali.parse(d).strftime("%Y/%m/%d") for d in (batch.date_from, batch.date_to))
+        raise ConfirmationNeeded(
+            f"برای جلوگیری از حذف ناخواسته چیزی تغییر نکرد. با این فایل {len(missing)} قلم بین {first} و {last} "
+            f"حذف می‌شود ({'؛ '.join(reasons)}). اگر درست است، دوباره بارگذاری کنید و «حذف را تأیید می‌کنم» را بزنید."
+        )
+
+
+def _delete_lines(line_ids):
+    deleted = 0
+    for i in range(0, len(line_ids), CHUNK):
+        deleted += SalesLine.objects.filter(line_id__in=line_ids[i:i + CHUNK]).delete()[0]
+    return deleted
+
+
+def run_import(source, *, mode="upsert", user=None, file_name="", confirm_delete=False):
+    """Run one import and return the ImportBatch (its issues explain the result).
+
+    confirm_delete: allow «جایگزینی بازه» to delete more than the safety limits.
+    """
     batch = ImportBatch.objects.create(
         source=source.name, mode=mode, file_name=file_name, status="running", created_by=user,
     )
     issues = IssueLog()
     try:
+        settings = SiteSettings.load()
         frame = source.read()
         batch.rows_read = len(frame)
-        frame = normalise(frame, issues)
-        frame, rejected = validate(frame, issues)
+        frame, unreadable = normalise(frame, issues)
+        frame, rejected = validate(frame, issues, unreadable, settings)
         batch.rows_rejected = rejected
         if frame.empty:
             raise ContractError("هیچ ردیف معتبری در فایل نبود.")
-        settings = SiteSettings.load()
         with transaction.atomic():
-            units = _units(frame, issues)
-            products, customers, agents, orgs = load_dimensions(frame, units, settings)
             dates = frame["parsed_date"].map(lambda d: d[0])
             batch.date_from, batch.date_to = dates.min(), dates.max()
             if mode == "replace_range":
+                _check_replace(frame, batch, issues, settings, confirm_delete)
+            units = _units(frame, issues)
+            products, customers, agents, orgs = load_dimensions(frame, units, settings)
+            deleted = 0
+            if mode == "replace_range":
                 deleted, _ = SalesLine.objects.filter(date__range=(batch.date_from, batch.date_to)).delete()
-            else:
-                deleted = 0
-                ids = list(frame["line_id"])
-                for i in range(0, len(ids), CHUNK):
-                    deleted += SalesLine.objects.filter(line_id__in=ids[i:i + CHUNK]).delete()[0]
+            # Also by id: a line may have moved here from a date outside the range.
+            deleted += _delete_lines(list(frame["line_id"]))
             batch.rows_replaced = deleted
             lines = list(build_lines(frame, units, products, customers, agents, orgs, batch))
             SalesLine.objects.bulk_create(lines, batch_size=CHUNK)
             batch.rows_loaded = len(lines)
             apply_target_mappings()
+            if mode == "upsert":
+                _, extra = _missing_from_file(frame, batch)
+                orgs_in_file = set(frame["org"])
+                extra = [line_id for line_id, org in extra.items() if org in orgs_in_file]
+                if extra:
+                    issues.add("info", "lines_not_in_file",
+                               "اقلام همین بازه و همین شعبه‌ها که در سامانه هستند ولی در فایل نیستند. اگر در راهکاران حذف "
+                               "شده‌اند، فایل کامل بازه را با روش «جایگزینی کامل بازه تاریخ» بارگذاری کنید",
+                               len(extra), sorted(extra))
         coverage_issues(frame, issues, settings)
         mapping_issues(issues)
         batch.status = "warning" if (issues.has_warnings or issues.has_errors) else "success"

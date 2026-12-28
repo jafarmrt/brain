@@ -59,6 +59,9 @@ SALES_COLUMNS = [
 REQUIRED_SOURCES = [c.source for c in SALES_COLUMNS if c.required]
 BY_SOURCE = {c.source: c for c in SALES_COLUMNS}
 
+BY_FIELD = {c.field: c for c in SALES_COLUMNS}
+
+SALE_DOC_TYPES = {"فاکتور"}
 RETURN_DOC_TYPES = {"فاکتور برگشتی"}
 
 

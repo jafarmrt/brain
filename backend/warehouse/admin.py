@@ -1,6 +1,22 @@
 from django.contrib import admin
+from django.db.models import Exists, OuterRef
+
+from core.models import allowed_orgs
 
 from .models import Agent, Customer, Product, SalesLine, SalesOrg
+
+
+class BranchScopedMixin:
+    """The admin shows the same branches as the reports (core.AccessScope)."""
+
+    org_lookup = "org"
+
+    def get_queryset(self, request):
+        qs = super().get_queryset(request)
+        orgs = allowed_orgs(request.user)
+        if orgs is None:
+            return qs
+        return qs.filter(**{f"{self.org_lookup}__in": orgs})
 
 
 class ReadOnlyAdmin(admin.ModelAdmin):
@@ -17,7 +33,7 @@ class ReadOnlyAdmin(admin.ModelAdmin):
 
 
 @admin.register(SalesOrg)
-class SalesOrgAdmin(ReadOnlyAdmin):
+class SalesOrgAdmin(BranchScopedMixin, ReadOnlyAdmin):
     list_display = ["org", "channel", "section", "target_unit"]
     list_filter = ["org", "channel", "target_unit"]
 
@@ -36,6 +52,13 @@ class CustomerAdmin(admin.ModelAdmin):
     list_filter = ["province"]
     readonly_fields = ["code", "name", "since_year", "city", "last_agent"]
 
+    def get_queryset(self, request):
+        qs = super().get_queryset(request)
+        orgs = allowed_orgs(request.user)
+        if orgs is None:
+            return qs
+        return qs.filter(Exists(SalesLine.objects.filter(customer=OuterRef("pk"), sales_org__org__in=orgs)))
+
     def has_add_permission(self, request):
         return False
 
@@ -46,7 +69,8 @@ class AgentAdmin(ReadOnlyAdmin):
 
 
 @admin.register(SalesLine)
-class SalesLineAdmin(ReadOnlyAdmin):
+class SalesLineAdmin(BranchScopedMixin, ReadOnlyAdmin):
+    org_lookup = "sales_org__org"
     list_display = ["line_id", "invoice_no", "jyear", "jmonth", "jday", "product", "customer", "net_ex_tax", "is_return"]
     list_filter = ["is_return", "jyear", "sales_org__org", "sales_org__channel"]
     search_fields = ["line_id", "invoice_no", "customer__name", "product__name"]

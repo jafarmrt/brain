@@ -104,6 +104,11 @@ class SalesLine(models.Model):
     installer = models.CharField("نصاب", max_length=150, blank=True)
 
     qty = models.DecimalField("مقدار", max_digits=18, decimal_places=4)
+    # What qty_base was computed from; kept so it can be recomputed when a
+    # unit's default factor changes (the uploaded file itself is not kept).
+    uom = models.ForeignKey("core.UnitOfMeasure", null=True, blank=True, on_delete=models.PROTECT, related_name="lines", verbose_name="واحد سنجش")
+    conv_factor = models.FloatField("ضریب تبدیل", null=True, blank=True)
+    qty2 = models.DecimalField("مقدار 2", max_digits=18, decimal_places=4, null=True, blank=True)
     qty_base = models.DecimalField("مقدار به واحد پایه", max_digits=18, decimal_places=4)
     unit_price = models.BigIntegerField("فی", null=True, blank=True)
     gross = models.BigIntegerField("ناخالص ریالی")

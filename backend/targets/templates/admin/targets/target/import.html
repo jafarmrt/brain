@@ -1,0 +1,36 @@
+{% extends "admin/base_site.html" %}
+{% load i18n admin_urls %}
+
+{% block breadcrumbs %}
+<div class="breadcrumbs">
+  <a href="{% url 'admin:index' %}">خانه</a>
+  &rsaquo; <a href="{% url 'admin:app_list' app_label=opts.app_label %}">{{ opts.app_config.verbose_name }}</a>
+  &rsaquo; <a href="{% url opts|admin_urlname:'changelist' %}">{{ opts.verbose_name_plural }}</a>
+  &rsaquo; {{ title }}
+</div>
+{% endblock %}
+
+{% block content %}
+<div id="content-main">
+  <p>هر ردیف یک هدف است. ستون «سال» و دست‌کم یکی از «مبلغ هدف» و «مقدار هدف» لازم است. این ستون‌ها اختیاری‌اند:
+    «ماه» (خالی یعنی سالانه)، «واحد هدف» یا «تیم فروش»، «گروه کالا»، «سازمان فروش»، «واسط فروش» یا «BrokerName».</p>
+  <p>واحدها و گروه‌های کالا باید از قبل تعریف شده باشند. اگر حتی یک ردیف خطا داشته باشد، هیچ هدفی ذخیره نمی‌شود.
+    هدفی که از قبل هست به‌روز می‌شود. فایل نگه داشته نمی‌شود.</p>
+  {% if import_errors %}
+    <ul class="errorlist">{% for error in import_errors %}<li>{{ error }}</li>{% endfor %}</ul>
+  {% endif %}
+  <form method="post" enctype="multipart/form-data">
+    {% csrf_token %}
+    <fieldset class="module aligned">
+      {% for field in form %}
+        <div class="form-row">
+          {{ field.errors }}
+          {{ field.label_tag }} {{ field }}
+          {% if field.help_text %}<div class="help">{{ field.help_text }}</div>{% endif %}
+        </div>
+      {% endfor %}
+    </fieldset>
+    <div class="submit-row"><input type="submit" class="default" value="بارگذاری هدف‌ها"></div>
+  </form>
+</div>
+{% endblock %}
