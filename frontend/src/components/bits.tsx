@@ -108,8 +108,8 @@ export function Tabs<T extends string>({ value, options, onChange }: {
   );
 }
 
-/** The definition of a metric, shown when a number is clicked. */
-export function MetricInfo({ metric, onClose, extra }: { metric: Pick<MetricDef, "label" | "description">; onClose: () => void; extra?: ReactNode }) {
+/** A small dialog; Escape, the button and a click outside close it. */
+export function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", onKey);
@@ -117,12 +117,16 @@ export function MetricInfo({ metric, onClose, extra }: { metric: Pick<MetricDef,
   }, [onClose]);
   return (
     <div className="popover-backdrop" onClick={onClose}>
-      <div className="popover" role="dialog" aria-modal="true" aria-label={metric.label} onClick={(e) => e.stopPropagation()}>
-        <h3>{metric.label}</h3>
-        <p>{metric.description}</p>
-        {extra}
+      <div className="popover" role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
+        <h3>{title}</h3>
+        {children}
         <button type="button" className="icon-btn" onClick={onClose} autoFocus>بستن</button>
       </div>
     </div>
   );
+}
+
+/** The definition of a metric, shown when a number is clicked. */
+export function MetricInfo({ metric, onClose, extra }: { metric: Pick<MetricDef, "label" | "description">; onClose: () => void; extra?: ReactNode }) {
+  return <Dialog title={metric.label} onClose={onClose}><p>{metric.description}</p>{extra}</Dialog>;
 }

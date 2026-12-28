@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import { Link, NavLink, Route, Routes, useLocation, useSearchParams } from "react-router-dom";
 
+import { csrfToken } from "./api";
 import { ErrorBox } from "./components/bits";
 import { Icon, type IconName } from "./components/Icon";
 import { useApp } from "./context";
-import { faDate } from "./format";
+import { faDate, faMoment } from "./format";
 import { FILTER_KEYS } from "./hooks";
 import { CustomerFile } from "./pages/CustomerFile";
 import { Customers } from "./pages/Customers";
@@ -14,6 +15,7 @@ import { Overview } from "./pages/Overview";
 import { Quality } from "./pages/Quality";
 import { Targets } from "./pages/Targets";
 import { Trend } from "./pages/Trend";
+import { SyncButton } from "./sync";
 
 // On a phone the last page is reached from the data date in the top bar, so the bottom bar keeps room for thumbs.
 const NAV: { to: string; label: string; short: string; icon: IconName; end?: boolean; wide?: boolean }[] = [
@@ -56,10 +58,6 @@ const THEME: Record<Theme, { icon: IconName; label: string }> = {
   light: { icon: "sun", label: "پوسته: روشن" },
   dark: { icon: "moon", label: "پوسته: تیره" },
 };
-
-function csrfToken(): string {
-  return document.cookie.split("; ").find((c) => c.startsWith("csrftoken="))?.split("=")[1] ?? "";
-}
 
 /** First run: there is nothing to chart yet, so say what to do next. */
 function Welcome({ canAdmin }: { canAdmin: boolean }) {
@@ -110,11 +108,12 @@ export function App() {
       <header className="topbar">
         <span className="brand"><Icon name="bars" size={22} /> تحلیل فروش</span>
         {fresh && !empty && (
-          <Link className="freshness" to="/quality" title={fresh.last_import ? `آخرین به‌روزرسانی: ${new Date(fresh.last_import).toLocaleString("fa-IR", { dateStyle: "long", timeStyle: "short" })}` : undefined}>
+          <Link className="freshness" to="/quality" title={fresh.last_import ? `آخرین به‌روزرسانی: ${faMoment(fresh.last_import)}` : undefined}>
             داده تا <b>{faDate(fresh.latest_data_date)}</b>
           </Link>
         )}
         <span className="spacer" />
+        <SyncButton />
         {me && <span className="who">{me.name}</span>}
         <button type="button" className="icon-btn" onClick={cycleTheme} title={THEME[theme].label} aria-label={`${THEME[theme].label}. تغییر پوسته`}>
           <Icon name={THEME[theme].icon} />

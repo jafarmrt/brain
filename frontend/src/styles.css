@@ -475,6 +475,7 @@ a.pointer small { display: block; }
   .sidenav { flex-direction: row; padding: 4px 6px; gap: 2px; }
   .sidenav a { flex: 1; min-width: 0; }
   .sidenav a.not-phone { display: none; }
+  .sync-done { position: fixed; inset-inline: 16px; top: 60px; z-index: 40; padding: 10px 14px; border-radius: 10px; background: var(--good-soft); text-align: center; }
   .grid.two { grid-template-columns: minmax(0, 1fr); }
   .bridge-row { grid-template-columns: minmax(0, 1fr) auto; padding-block: 6px; }
   .bridge-row .track { grid-column: 1 / -1; height: 14px; }
@@ -511,6 +512,15 @@ a.pointer small { display: block; }
   .inline-bar { width: 100%; }
   .verdict-actions { margin-inline-start: 0; }
 }
+
+/* ---------- Refresh from Rahkaran ---------- */
+.sync-busy .icon { animation: spin 1.4s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .sync-busy .icon { animation: none; } }
+.sync-failed { border-color: var(--critical); }
+.sync-failed > .icon { color: var(--critical-text); }
+.sync-done { color: var(--good-text); font-size: .88rem; font-weight: 600; white-space: nowrap; }
+.sync-lines { margin-block-end: 12px; display: flex; flex-direction: column; gap: 4px; }
 
 /* ---------- Print: the page without the controls ---------- */
 @media print {

@@ -17,11 +17,26 @@ export function query(params: Params = {}): string {
   return text ? `?${text}` : "";
 }
 
+export function csrfToken(): string {
+  return document.cookie.split("; ").find((c) => c.startsWith("csrftoken="))?.split("=")[1] ?? "";
+}
+
 export async function get<T>(path: string, params?: Params): Promise<T> {
-  const response = await fetch(`/api/${path}${query(params)}`, {
+  return read<T>(await fetch(`/api/${path}${query(params)}`, {
     credentials: "same-origin",
     headers: { Accept: "application/json" },
-  });
+  }));
+}
+
+export async function post<T>(path: string): Promise<T> {
+  return read<T>(await fetch(`/api/${path}`, {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { Accept: "application/json", "X-CSRFToken": csrfToken() },
+  }));
+}
+
+async function read<T>(response: Response): Promise<T> {
   if (response.status === 401 || response.status === 403) {
     const next = encodeURIComponent(window.location.pathname + window.location.search);
     window.location.href = `/accounts/login/?next=${next}`;
@@ -167,6 +182,19 @@ export interface TargetResult {
 }
 
 export interface AttainmentResponse { year: number; month: number | null; as_of: string; results: TargetResult[]; freshness: Freshness }
+
+/** The Rahkaran connection (ingest/api.py). */
+export interface SyncState {
+  configured: boolean; worker_alive: boolean;
+  running: null | { status: "pending" | "running"; since: string | null };
+  last_success: string | null; last_error: string | null;
+  can_refresh: boolean; reason: string; next_allowed_at: string | null;
+  reconciliation: null | {
+    checked_at: string | null; months: number;
+    /** Differences are brain minus Rahkaran. */
+    differing: { year: number; month: number; status: string; status_label: string; rows_diff: number; net_ex_tax_diff: number }[];
+  };
+}
 
 export interface DataQualityResponse {
   batch: null | {

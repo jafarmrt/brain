@@ -2,8 +2,9 @@ import type { DataQualityResponse } from "../api";
 import { Card, Empty, ErrorBox, Loading, PageHead } from "../components/bits";
 import { Icon } from "../components/Icon";
 import { useApp } from "../context";
-import { faNumber } from "../format";
+import { faMoment, faNumber } from "../format";
 import { useApi } from "../hooks";
+import { SyncCard } from "../sync";
 
 const SEVERITY = {
   error: { icon: "error", label: "خطا" },
@@ -40,7 +41,7 @@ export function Quality() {
                 <h2>{verdict.text}</h2>
                 <p className="muted">
                   {batch.source}، {batch.status_label}
-                  {batch.finished_at && `، ${new Date(batch.finished_at).toLocaleString("fa-IR", { dateStyle: "long", timeStyle: "short" })}`}
+                  {batch.finished_at && `، ${faMoment(batch.finished_at)}`}
                 </p>
               </div>
               {me?.can_admin && (
@@ -56,6 +57,7 @@ export function Quality() {
               <div className="fact"><span>ردیف ردشده</span><b>{faNumber(batch.rows_rejected)}</b></div>
             </div>
           </Card>
+          <SyncCard />
           <Card title="یافته‌ها" unit="مهم‌ترین‌ها اول">
             {issues.length === 0 ? <Empty>موردی گزارش نشده است.</Empty> : (
               <ul className="issues">

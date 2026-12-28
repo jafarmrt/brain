@@ -127,6 +127,11 @@ export function faDate(date: string): string {
   return `${d} ${m} ${y}`;
 }
 
+/** An ISO time from the server, in words and in the reader's own time zone. */
+export function faMoment(iso: string): string {
+  return new Date(iso).toLocaleString("fa-IR", { dateStyle: "long", timeStyle: "short" });
+}
+
 /** A period in words, naming a month or a year once when both ends share it. */
 export function faRange(from: string, to: string): string {
   const a = dateParts(from);

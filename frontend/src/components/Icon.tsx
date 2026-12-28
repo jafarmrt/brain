@@ -16,6 +16,7 @@ const PATHS = {
   auto: "M4 5h16v11H4zM9 20h6M12 16v4",
   settings: "M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4",
   logout: "M14 4h5v16h-5M10 8l-4 4 4 4M6 12h9",
+  refresh: "M20 11a8 8 0 0 0-14.5-3.5L4 9M4 4v5h5M4 13a8 8 0 0 0 14.5 3.5L20 15M20 20v-5h-5",
   download: "M12 4v11M7.5 11l4.5 4.5 4.5-4.5M5 20h14",
   search: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14M16 16l4.5 4.5",
   alert: "M12 4l9 16H3zM12 10v4M12 17v.2",
