@@ -13,6 +13,7 @@ from ingest.testing import frame, sale
 from metrics.tests import PLAIN_STATIC
 from warehouse.models import Agent, Product, SalesOrg
 
+from . import board
 from .attainment import attainment, evaluate
 from .importing import TargetImportError, import_targets
 from .mapping import apply_all
@@ -157,8 +158,8 @@ class ReviewAttainmentTests(TestCase):
         self.assertEqual(evaluate(Target(year=1405, amount=1000), jalali.parse("1405/02/31"))["pace_basis"], "days")
 
 
-class RollupTests(TestCase):
-    """Targets entered at the finest level, as in the current target report."""
+class TargetFixture:
+    """Two branches, two units, two groups and an agent in each."""
 
     AS_OF = jalali.parse("1405/02/31")
 
@@ -183,6 +184,10 @@ class RollupTests(TestCase):
                 year=1405, month=month, target_unit=self.units.get(unit), product_group=self.groups.get(group),
                 agent=Agent.objects.get(name=agent) if agent else None, org=org, amount=amount, quantity=quantity,
             )
+
+
+class RollupTests(TargetFixture, TestCase):
+    """Targets entered at the finest level, as in the current target report."""
 
     def amounts(self, *dims, month=None, user=None):
         return {r["label"]: (r["amount"] or r["quantity"])["target"]
@@ -262,6 +267,165 @@ class RollupTests(TestCase):
         self.assertEqual(self.amounts("agent", month=1, user=user), {})
         nobody = User.objects.create_user("nobody")
         self.assertEqual(attainment(1405, month=1, as_of=self.AS_OF, user=nobody), [])
+
+
+class BoardTests(TargetFixture, TestCase):
+    """The tables of the target page, which must agree with `attainment` everywhere."""
+
+    def grid(self, rows, column, **options):
+        return board.grid(1405, rows, column, as_of=options.pop("as_of", self.AS_OF), **options)
+
+    def branch_user(self, org="تهران"):
+        user = User.objects.create_user("branch", password="x")
+        AccessScope.objects.create(user=user, org=org)
+        return user
+
+    def seed(self, amount=500, quantity=90):
+        self.add(10, unit="تهران", group="موکت", agent="الف", quantity=3)
+        self.add(5, unit="تهران", group="پارکت")
+        self.add(20, unit="اصفهان", group="پارکت", agent="ب", quantity=4)
+        Target.objects.create(year=1405, amount=amount, quantity=quantity)
+
+    def test_every_cell_agrees_with_the_attainment_page(self):
+        # The company target is the sum of the monthly ones. If it is not, a month alone shows
+        # that sum on the attainment page, and the tables show a share of the annual target.
+        self.seed(amount=420, quantity=84)
+        fields = ("target", "actual", "attainment_pct", "expected_to_date", "pace_pct", "status")
+        checked = 0
+        for user in (None, self.branch_user()):
+            for measure in board.MEASURES:
+                table = board.Board(1405, measure=measure, as_of=self.AS_OF, user=user)
+                for dims in ((), ("target_unit",), ("product_group",), ("agent",), ("target_unit", "product_group"),
+                             ("product_group", "agent")):
+                    known = board.names()
+                    cells = {frozenset(board._public_filter(c["scope"], known).items()): c for c in table.cells(dims).values()}
+                    for month in (None, 1, 2, 5):
+                        for result in attainment(1405, month=month, dims=dims, as_of=self.AS_OF, user=user):
+                            if result[measure] is None:
+                                continue
+                            cell = cells[frozenset(result["filter"].items())]
+                            block = table.month_cell(cell, month) if month else cell["year"]
+                            for field in fields:
+                                with self.subTest(dims=dims, month=month, measure=measure, field=field):
+                                    if isinstance(result[measure][field], str):
+                                        self.assertEqual(block[field], result[measure][field])
+                                    else:
+                                        self.assertAlmostEqual(block[field] or 0, float(result[measure][field] or 0))
+                            checked += 1
+        self.assertGreater(checked, 40)
+
+    def test_grid(self):
+        self.seed()
+        table = self.grid(["target_unit", "agent"], "product_group")
+        self.assertEqual([(r["label"], r["level"]) for r in table["rows"]],
+                         [("اصفهان", 0), ("ب", 1), ("تهران", 0), ("الف", 1)])
+        columns = [c["label"] for c in table["columns"]]
+        tehran = dict(zip(columns, table["rows"][2]["cells"]))
+        self.assertEqual((tehran["موکت"]["target"], tehran["موکت"]["actual"]), (120, 60))
+        self.assertEqual((tehran["پارکت"]["target"], tehran["پارکت"]["actual"]), (60, 0))
+        self.assertIsNone(dict(zip(columns, table["rows"][3]["cells"]))["پارکت"])  # no target, so no 0%
+        # The company's own target, not the sum of the rows.
+        self.assertEqual(table["total"]["total"]["target"], 500)
+
+    def test_grid_by_month(self):
+        self.seed()
+        row = self.grid(["target_unit"], "month")["rows"][1]
+        self.assertEqual([c["target"] for c in row["cells"]], [15] * 12)
+        self.assertEqual([c["started"] for c in row["cells"]], [True, True] + [False] * 10)
+        row = self.grid(["target_unit"], "month", cumulative=True)["rows"][1]
+        self.assertEqual([c["target"] for c in row["cells"]], [15 * m for m in range(1, 13)])
+        self.assertEqual(row["cells"][1]["actual"], 60)
+        one = self.grid(["target_unit"], "product_group", month=2)["rows"][1]
+        self.assertEqual((one["total"]["target"], one["total"]["actual"]), (15, 0))
+
+    def test_grid_rejects_the_same_dimension_twice(self):
+        for rows, column in ((["agent"], "agent"), (["agent", "agent"], "month"), (["customer"], "month"), ([], "month")):
+            with self.subTest(rows=rows), self.assertRaises(KeyError):
+                self.grid(rows, column)
+
+    def test_sales_without_a_target_are_mentioned(self):
+        self.add(10, agent="الف")
+        Target.objects.create(year=1405, amount=500)
+        table = self.grid(["agent"], "month")
+        self.assertEqual([r["label"] for r in table["rows"]], ["الف"])
+        self.assertEqual(table["without_target"], 40)
+
+    def test_a_zero_target_has_no_percentage(self):
+        Target.objects.create(year=1405, agent=Agent.objects.get(name="الف"), amount=0)
+        total = self.grid(["agent"], "month")["rows"][0]["total"]
+        self.assertEqual((total["attainment_pct"], total["pace_pct"], total["status"]), (None, None, "no_data"))
+
+    def test_progress_spreads_an_annual_target(self):
+        Target.objects.create(year=1405, amount=3650)
+        data = board.progress(1405, as_of=self.AS_OF)
+        self.assertEqual((data["basis"], data["entered_months"]), ("days", False))
+        self.assertAlmostEqual(data["months"][0]["own"]["target"], 310)
+        self.assertAlmostEqual(data["months"][11]["running"]["target"], 3650)
+        self.assertEqual(data["months"][0]["running"]["actual"], 100)
+
+    def test_unit_months_that_make_up_the_year_are_the_company_plan(self):
+        self.add(60, unit="تهران", months=range(1, 7))
+        self.add(20, unit="تهران", months=range(7, 13))
+        company = Target.objects.create(year=1405, amount=480)
+        self.assertEqual(attainment(1405, dims=(), as_of=self.AS_OF)[0]["amount"]["expected_to_date"], 120)
+        data = board.progress(1405, as_of=self.AS_OF)
+        self.assertEqual((data["entered_months"], data["months"][7]["own"]["target"]), (True, 20))
+        # Months of one unit say nothing about a company target that is much larger.
+        company.amount = 5000
+        company.save()
+        self.assertEqual(attainment(1405, dims=(), as_of=self.AS_OF)[0]["pace_basis"], "days")
+        self.assertFalse(board.progress(1405, as_of=self.AS_OF)["entered_months"])
+
+    def test_progress_of_one_agent_beside_last_year(self):
+        run_import(DataFrameSource(frame(sale(30, "1404/01/15", org="تهران", agent="الف", product_code="P1", level2="موکت"))))
+        self.seed()
+        agent = Agent.objects.get(name="الف")
+        Target.objects.create(year=1404, agent=agent, amount=60)
+        data = board.progress(1405, as_of=self.AS_OF, base={"agent": agent.id})
+        self.assertEqual((data["months"][0]["previous"], data["total"]["target"]), (30, 120))
+        self.assertEqual([(y["year"], y["attainment_pct"], y["complete"]) for y in data["years"]],
+                         [(1404, 50, True), (1405, 50, False)])
+
+    def test_report(self):
+        run_import(DataFrameSource(frame(
+            sale(30, "1404/01/15", org="تهران", agent="الف", product_code="P1", level2="موکت"),
+            sale(99, "1404/03/15", org="تهران", agent="الف", product_code="P1", level2="موکت"),  # after the period
+        )))
+        self.seed()
+        data = board.report(1405, "product_group", month=1, as_of=self.AS_OF)
+        rows = {r["label"]: r for r in data["rows"]}
+        carpet = rows["موکت"]
+        self.assertTrue(data["month_complete"])
+        self.assertEqual((carpet["year_target"], carpet["month"]["target"], carpet["month"]["actual"]), (120, 10, 60))
+        self.assertEqual((carpet["period"]["expected_to_date"], carpet["period_previous"], carpet["period_change_pct"]), (10, 30, 100))
+        with self.assertRaises(KeyError):
+            board.report(1405, "customer", as_of=self.AS_OF)
+
+    def test_branch_user_sees_only_targets_inside_the_branch(self):
+        self.seed()
+        user = self.branch_user()
+        table = self.grid(["target_unit"], "product_group", user=user)
+        self.assertEqual([r["label"] for r in table["rows"]], ["تهران"])
+        self.assertIsNone(table["total"])
+        self.assertEqual({k: [o["label"] for o in v] for k, v in table["options"].items()},
+                         {"target_unit": ["تهران"], "product_group": [], "agent": ["الف"], "org": []})
+        self.assertEqual(board.progress(1405, as_of=self.AS_OF, user=user)["months"], [])
+        other = board.progress(1405, as_of=self.AS_OF, user=user, base={"target_unit": self.units["اصفهان"].id})
+        self.assertEqual((other["months"], other["years"], other["total"]), ([], [], None))
+
+    def test_api(self):
+        self.seed()
+        self.client.force_login(User.objects.create_user("all", password="x"))
+        unit = self.units["تهران"].id
+        for path, status in (
+            ("progress/", 200), (f"progress/?target_unit={unit}&measure=quantity", 200), ("progress/?agent=ناشناس", 200),
+            ("grid/?by=agent&across=product_group&month=1&cumulative=1", 200), ("report/?by=agent", 200),
+            ("progress/?measure=x", 400), ("progress/?target_unit=1,2", 400), ("grid/?by=agent&across=agent", 400), ("report/?by=city", 400),
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(self.client.get(f"/api/targets/{path}").status_code, status)
+        self.client.logout()
+        self.assertEqual(self.client.get("/api/targets/grid/").status_code, 403)
 
 
 class TargetImportTests(TestCase):

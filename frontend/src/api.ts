@@ -183,6 +183,47 @@ export interface TargetResult {
 
 export interface AttainmentResponse { year: number; month: number | null; as_of: string; results: TargetResult[]; freshness: Freshness }
 
+/** One cell of a target table (targets/board.py). `started` is false for a period that has not begun. */
+export interface TargetCell {
+  target: number; actual: number; attainment_pct: number | null; expected_to_date: number; pace_pct: number | null;
+  status: TargetBlock["status"]; started: boolean;
+}
+
+export type TargetOptions = Record<"target_unit" | "product_group" | "agent" | "org", { value: string | number; label: string }[]>;
+
+interface TargetTable { year: number; as_of: string; measure: "amount" | "quantity"; options: TargetOptions }
+
+export interface TargetProgressResponse extends TargetTable {
+  unit: string | null; basis: TargetResult["pace_basis"] | null;
+  /** False when the year's target was spread over the months instead of entered per month. */
+  entered_months: boolean | null; entered_total: number | null; total: TargetCell | null;
+  months: { month: number; previous: number; /** 0 … 1 */ progress: number; own: TargetCell | null; running: TargetCell | null }[];
+  years: (TargetCell & { year: number; complete: boolean })[];
+}
+
+export interface TargetGridRow {
+  label: string; level: number; unit: string; filter: Record<string, string | number>;
+  cells: (TargetCell | null)[]; total: TargetCell | null;
+}
+
+export interface TargetGridResponse extends TargetTable {
+  rows_by: string[]; column: string; month: number | null; cumulative: boolean;
+  columns: { value: string | number; label: string; unit: string | null }[];
+  rows: TargetGridRow[]; total: { unit: string; cells: (TargetCell | null)[]; total: TargetCell | null } | null;
+  /** Sales that belong to no row because their agent, group … has no target. */
+  without_target: number | null;
+}
+
+type TargetSpan = Partial<TargetCell> & { actual: number };
+export interface TargetReportRow {
+  unit: string; filter: Record<string, string | number>; year_target: number | null;
+  period: TargetSpan; period_previous: number; period_change_pct: number | null;
+  month: TargetSpan; month_previous: number; month_change_pct: number | null;
+}
+export interface TargetReportResponse extends TargetTable {
+  month: number; by: string; month_complete: boolean; rows: (TargetReportRow & { label: string })[]; total: TargetReportRow | null;
+}
+
 /** The Rahkaran connection (ingest/api.py). */
 export interface SyncState {
   configured: boolean; worker_alive: boolean;

@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 
 import type { AttainmentResponse, TargetBlock, TargetResult } from "../api";
@@ -8,7 +9,10 @@ import { Icon } from "../components/Icon";
 import { useApp } from "../context";
 import { faDate, faDigits, faNumber, money, MONTHS, percent, pickMoneyScale, UNIT_LABEL, type MoneyScale } from "../format";
 import { useApi, useFilters, useUrlOption } from "../hooks";
-import { amountText, blockOf, derivedNote, detailSearch, NoTargets, type Measure, type TargetDim } from "../targets";
+import { amountText, blockOf, derivedNote, detailSearch, NoTargets, useMeasure, type Measure, type TargetDim } from "../targets";
+import { TargetGrid } from "./TargetGrid";
+import { TargetMonths } from "./TargetMonths";
+import { TargetReport } from "./TargetReport";
 
 const DIM_TABS: { value: TargetDim; label: string }[] = [
   { value: "target_unit", label: "واحدهای فروش" },
@@ -78,10 +82,26 @@ function Row({ result, dim, measure, scale, filters }: { result: TargetResult; d
   );
 }
 
+const VIEWS = [
+  { value: "now", label: "وضعیت امروز" },
+  { value: "months", label: "ماه به ماه" },
+  { value: "report", label: "گزارش ماه" },
+  { value: "table", label: "جدول ترکیبی" },
+];
+
 export function Targets() {
+  const [view, setView] = useUrlOption("view", "now");
+  const switcher = <div className="view-row"><Segmented label="نمای هدف" value={view} onChange={setView} options={VIEWS} /></div>;
+  if (view === "months") return <TargetMonths switcher={switcher} />;
+  if (view === "report") return <TargetReport switcher={switcher} />;
+  if (view === "table") return <TargetGrid switcher={switcher} />;
+  return <TargetsNow switcher={switcher} />;
+}
+
+function TargetsNow({ switcher }: { switcher: ReactNode }) {
   const { me } = useApp();
   const { filters } = useFilters();
-  const [measure, setMeasure] = useUrlOption("measure", "amount") as [Measure, (v: string) => void];
+  const [measure, setMeasure] = useMeasure();
   const [dim, setDim] = useUrlOption("dims", "target_unit") as [TargetDim, (v: string) => void];
   const [status, setStatus] = useUrlOption("status", "");
   const base = { year: filters.year, month: filters.month };
@@ -111,6 +131,7 @@ export function Targets() {
         <Segmented label="مبلغ یا مقدار" value={measure} onChange={setMeasure}
           options={[{ value: "amount", label: "مبلغ" }, { value: "quantity", label: "مقدار" }]} />
       </form>
+      {switcher}
 
       <div className="stack">
         {company.error && <ErrorBox message={company.error} />}

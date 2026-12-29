@@ -17,6 +17,9 @@ urlpatterns = [
     path("customers/<path:code>/", api.customer_profile, name="customer-profile"),
     path("lines/", api.invoice_lines, name="lines"),
     path("lines.csv", api.invoice_lines_csv, name="lines-csv"),
+    path("targets/progress/", api.target_progress, name="target-progress"),
+    path("targets/grid/", api.target_grid, name="target-grid"),
+    path("targets/report/", api.target_report, name="target-report"),
     path("targets/attainment/", api.target_attainment, name="target-attainment"),
     path("data-quality/", api.data_quality, name="data-quality"),
 ]

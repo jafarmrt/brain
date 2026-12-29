@@ -285,6 +285,7 @@ small { font-size: .8rem; color: var(--text-secondary); font-weight: 400; }
 .legend .ln { width: 18px; border-top: 3px solid var(--series-1); }
 .legend .ln.prev { border-top: 2px dashed var(--series-prev); }
 .legend .sw-fill { width: 16px; height: 10px; background: var(--series-1); border-radius: 2px; }
+.legend .sw-prev { width: 16px; height: 10px; background: var(--series-prev); border-radius: 2px; }
 .legend .sw-track { width: 16px; height: 10px; background: var(--track); border-radius: 2px; }
 .legend .sw-exp { width: 3px; height: 14px; background: var(--text-primary); border-radius: 2px; }
 
@@ -397,6 +398,27 @@ table.data th[scope="row"] a { font-weight: 600; }
 .verdict-actions.start { margin-inline-start: 0; }
 
 /* ---------- Two-way table, days, invoice lines ---------- */
+table.data .group-start { border-inline-start: 1px solid var(--line); }
+table.grouped thead tr:first-child th { border-block-end-color: transparent; padding-block-end: 0; }
+table.grouped thead tr:first-child th[rowspan] { border-block-end-color: var(--grid); padding-block-end: 9px; vertical-align: bottom; }
+table.data tr.level-0 > * { font-weight: 700; background: var(--surface-2); }
+table.data tr.level-1 > th:first-child { padding-inline-start: 26px; }
+.table-wrap + p { margin-block-start: 12px; max-width: 100ch; }
+.card > .legend + .table-wrap { margin-block-start: 8px; }
+/* Only the name column sticks, not the first cell of the second heading row. */
+.sticky-name.grouped thead tr + tr th:first-child { position: static; min-width: 0; max-width: none; white-space: nowrap; }
+@media (max-width: 760px) { .sticky-name.grouped thead tr + tr th:first-child { border-inline-end: 0; } }
+.cell-status { font-weight: 600; white-space: nowrap; }
+.cell-status i { font-style: normal; font-size: .7em; vertical-align: .12em; }
+.cell-status.ahead { color: var(--good-text); }
+.cell-status.close { color: var(--warning-text); }
+.cell-status.behind { color: var(--critical-text); }
+.two-lines { display: inline-flex; flex-direction: column; line-height: 1.5; }
+.two-lines small { color: var(--text-secondary); }
+.lead-text { font-size: 1.02rem; line-height: 1.9; margin-block-end: 8px; max-width: 85ch; }
+.year-rows { display: flex; flex-direction: column; }
+.year-rows > div { display: grid; grid-template-columns: 52px minmax(120px, 1fr) minmax(130px, auto) 56px 120px; align-items: center; gap: 14px; padding-block: 8px; border-block-end: 1px solid var(--grid); }
+.year-rows > div:last-child { border-block-end: 0; }
 table.matrix td.num { min-width: 74px; }
 details.card summary { cursor: pointer; font-weight: 700; min-height: 28px; }
 details.card[open] summary { margin-block-end: 12px; }
@@ -504,6 +526,9 @@ a.pointer small { display: block; }
   .hero { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .hero-number { font-size: 2.8rem; }
   .target-row { grid-template-columns: repeat(3, minmax(0, 1fr)); padding-inline: 2px; }
+  .year-rows > div { grid-template-columns: 1fr auto auto; gap: 2px 14px; }
+  .year-rows .bullet { grid-column: 1 / -1; grid-row: 2; }
+  .year-rows > div > :last-child { display: none; }
   .target-name { grid-column: 1 / -1; flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 0 12px; }
   .target-bar { grid-column: 1 / -1; }
   .target-row > .icon { display: none; }

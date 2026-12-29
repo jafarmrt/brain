@@ -67,12 +67,17 @@ def seasonal_profile(qs, years, measure):
     """
     if not years:
         return None
-    first_year = qs.aggregate(y=Min("jyear"))["y"]
     by_year = {}
     for row in qs.filter(jyear__in=years).order_by().values("jyear", "jmonth").annotate(v=Sum(measure)):
-        by_year.setdefault(row["jyear"], {})[row["jmonth"]] = max(float(row["v"] or 0), 0.0)
+        by_year.setdefault(row["jyear"], {})[row["jmonth"]] = float(row["v"] or 0)
+    return profile_of(by_year, qs.aggregate(y=Min("jyear"))["y"])
+
+
+def profile_of(by_year, first_year):
+    """`seasonal_profile` from sales already added up: {year: {month: amount}}."""
     shares = []
-    for year, months in by_year.items():
+    for year, sales in by_year.items():
+        months = {month: max(amount, 0.0) for month, amount in sales.items()}
         total = sum(months.values())
         if total > 0 and (year > first_year or len(months) == 12):
             shares.append([months.get(m, 0) / total for m in range(1, 13)])
@@ -279,6 +284,8 @@ def attainment(year, *, month=None, dims=None, as_of=None, user=None):
                         continue
                     value, counts[name], by_month = found
                     monthly_amounts = monthly_amounts or by_month
+                if month is None and not monthly_amounts:
+                    monthly_amounts = rollup.month_plan(scope, name, value, usable)
                 setattr(target, name, value)
             if target.amount is None and target.quantity is None:
                 continue

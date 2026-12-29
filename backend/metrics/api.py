@@ -15,9 +15,10 @@ from rest_framework.response import Response
 from core import jalali
 from core.models import SiteSettings, allowed_orgs
 from ingest.models import ImportBatch
+from targets import board
 from targets.attainment import attainment
 from targets.models import ProductGroup, Target, TargetUnit
-from warehouse.models import SalesOrg
+from warehouse.models import Agent, SalesOrg
 
 from . import customers, definitions, drivers, query, tables
 
@@ -202,6 +203,58 @@ def target_attainment(request):
         "results": attainment(year, month=month, dims=dims, as_of=as_of, user=request.user),
         "freshness": _freshness(),
     })
+
+
+def _board_options(request, params):
+    """The year, the day and the one unit, group, agent or branch a target table is narrowed to."""
+    latest = query.latest_data_date()
+    measure = params.get("measure") or "amount"
+    if measure not in board.MEASURES:
+        raise ValidationError(f"«مبلغ یا مقدار» نامعتبر است: {measure}")
+    base = {}
+    for name in Target.DIMENSIONS:
+        value = params.get(name)
+        if not value:
+            continue
+        if name == "agent":
+            # An agent who has no sales in brain has no targets either: match nothing.
+            value = Agent.objects.filter(name=value).values_list("id", flat=True).first() or -1
+        elif name != "org":
+            if not value.isdecimal():
+                raise ValidationError("در صفحه هدف از هر فیلتر فقط یک مورد را می‌توان انتخاب کرد.")
+            value = int(value)
+        base[name] = value
+    return int(params.get("year") or latest.year), {
+        "measure": measure, "base": base, "user": request.user,
+        "as_of": jalali.parse(params["as_of"]) if params.get("as_of") else latest,
+    }
+
+
+@api_view(["GET"])
+def target_progress(request):
+    """One scope month by month, added up, and beside the years before."""
+    year, options = _board_options(request, _params(request))
+    return Response(board.progress(year, **options))
+
+
+@api_view(["GET"])
+def target_grid(request):
+    """Targets in two directions: agent × product group, unit → agent × month, …"""
+    params = _params(request)
+    year, options = _board_options(request, params)
+    rows = [d for d in (params.get("by") or "target_unit").split(",") if d]
+    month = int(params["month"]) if params.get("month") else None
+    return Response(_checked(board.grid, year, rows, params.get("across") or "month", month=month,
+                             cumulative=params.get("cumulative") in ("1", "true"), **options))
+
+
+@api_view(["GET"])
+def target_report(request):
+    """Start of the year to a month, and that month alone, against target and last year."""
+    params = _params(request)
+    year, options = _board_options(request, params)
+    month = int(params["month"]) if params.get("month") else None
+    return Response(_checked(board.report, year, params.get("by") or "product_group", month=month, **options))
 
 
 @api_view(["GET"])

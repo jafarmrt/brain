@@ -23,7 +23,7 @@ export function PillSelect({ label, value, onChange, active, children }: {
   );
 }
 
-export function PeriodPills({ wholeYear = "کل سال" }: { wholeYear?: string }) {
+export function PeriodPills({ wholeYear = "کل سال", yearOnly = false }: { wholeYear?: string; yearOnly?: boolean }) {
   const { options } = useApp();
   const { filters, update } = useFilters();
   const latest = String(options?.years.at(-1) ?? "");
@@ -32,10 +32,10 @@ export function PeriodPills({ wholeYear = "کل سال" }: { wholeYear?: string 
       <PillSelect label="سال" value={filters.year ?? latest} active={!!filters.year} onChange={(v) => update({ year: v === latest ? null : v })}>
         {[...(options?.years ?? [])].reverse().map((y) => <option key={y} value={y}>{faDigits(y)}</option>)}
       </PillSelect>
-      <PillSelect label="ماه" value={filters.month ?? ""} active={!!filters.month} onChange={(v) => update({ month: v })}>
+      {!yearOnly && <PillSelect label="ماه" value={filters.month ?? ""} active={!!filters.month} onChange={(v) => update({ month: v })}>
         <option value="">{wholeYear}</option>
         {MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
-      </PillSelect>
+      </PillSelect>}
     </>
   );
 }
