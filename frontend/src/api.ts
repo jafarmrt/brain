@@ -8,7 +8,7 @@ export class ApiError extends Error {
   }
 }
 
-function query(params: Params = {}): string {
+export function query(params: Params = {}): string {
   const search = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
     if (value !== undefined && value !== null && value !== "") search.set(key, String(value));
@@ -17,11 +17,26 @@ function query(params: Params = {}): string {
   return text ? `?${text}` : "";
 }
 
+export function csrfToken(): string {
+  return document.cookie.split("; ").find((c) => c.startsWith("csrftoken="))?.split("=")[1] ?? "";
+}
+
 export async function get<T>(path: string, params?: Params): Promise<T> {
-  const response = await fetch(`/api/${path}${query(params)}`, {
+  return read<T>(await fetch(`/api/${path}${query(params)}`, {
     credentials: "same-origin",
     headers: { Accept: "application/json" },
-  });
+  }));
+}
+
+export async function post<T>(path: string): Promise<T> {
+  return read<T>(await fetch(`/api/${path}`, {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { Accept: "application/json", "X-CSRFToken": csrfToken() },
+  }));
+}
+
+async function read<T>(response: Response): Promise<T> {
   if (response.status === 401 || response.status === 403) {
     const next = encodeURIComponent(window.location.pathname + window.location.search);
     window.location.href = `/accounts/login/?next=${next}`;
@@ -89,6 +104,66 @@ export interface BreakdownResponse {
 
 export interface SeriesRow { year: number; month: number; [metric: string]: number | null }
 
+/** A named part of an analysis with its explanation (metrics/definitions.py). */
+export interface Term { name: string; label: string; description: string }
+
+export type Effect = "quantity" | "mix" | "price" | "new" | "gone" | "other";
+
+export interface ChangeSplit {
+  value: number; previous: number; change: number; change_pct: number | null; effects: Record<Effect, number>;
+  /** Of goods sold in both periods. */
+  price_change_pct: number | null; quantity_change_pct: number | null; comparable_pct: number | null;
+}
+
+export interface DriversResponse {
+  period: PeriodRange; previous_period: PeriodRange; by: string; compare: string; definitions: Term[];
+  total: ChangeSplit; count: number; rows: (ChangeSplit & { label: string; filter: Record<string, string | number> | null })[];
+}
+
+export interface Mover {
+  label: string; filter: Record<string, string | number> | null; value: number; previous: number; change: number; change_pct: number | null;
+}
+export interface MoverSide { count: number; total: number; rows: Mover[] }
+export interface MoversResponse { period: PeriodRange; previous_period: PeriodRange; by: string; up: MoverSide; down: MoverSide }
+
+export interface CustomerRules { overdue_factor: number; overdue_min_days: number; overdue_min_purchases: number; lost_days: number }
+
+export interface CustomerRow {
+  code: string; name: string; city: string; agent: string | null; last: string; days_since: number;
+  interval_days: number | null; year_amount: number;
+}
+
+export interface CustomersResponse {
+  as_of: string; from: string; status: string; rules: CustomerRules;
+  statuses: (Term & { count: number; amount: number })[];
+  agents: { agent: string | null; label: string; overdue: number; lost: number; customers: number; amount: number }[];
+  count: number; rows: CustomerRow[];
+}
+
+export interface CustomerProfile {
+  code: string; name: string; city: string; since_year: number | null; agent: string | null; status: Term;
+  as_of: string; first: string; last: string; days_since: number; interval_days: number | null; year_amount: number;
+  rules: CustomerRules; metrics: string[]; total: Record<string, number | null>;
+  years: { year: number; values: Record<string, number | null> }[];
+}
+
+export interface MatrixResponse {
+  period: PeriodRange; metric: string; by: string; across: string; total: number | null; count: number;
+  columns: { label: string; total: number | null }[]; hidden_columns: number;
+  rows: { label: string; filter: Record<string, string | number> | null; total: number | null; cells: (number | null | undefined)[] }[];
+}
+
+export interface DailyResponse {
+  year: number; month: number; to_day: number; total: number | null; previous: number | null; change_pct: number | null; previous_full: number;
+  days: { day: number; weekday: string; value: number | null; running: number | null; running_previous: number }[];
+}
+
+export interface LinesResponse {
+  period: PeriodRange; count: number; page: number; page_size: number; total: number | null;
+  columns: { name: string; label: string; kind: "date" | "text" | "number" | "rial" }[];
+  rows: (string | number | null)[][];
+}
+
 export interface TargetBlock {
   target: number; actual: number; attainment_pct: number | null; expected_to_date: number;
   pace_pct: number | null; forecast: number | null; forecast_pct: number | null; required_per_month: number | null;
@@ -96,7 +171,8 @@ export interface TargetBlock {
 }
 
 export interface TargetResult {
-  id: number; label: string; year: number; month: number | null;
+  /** null when the target is rolled up from finer ones (then `derived` is true). */
+  id: number | null; derived?: boolean; derived_count?: number; label: string; year: number; month: number | null;
   dimensions: { target_unit: string | null; product_group: string | null; org: string | null; agent: string | null };
   filter: Record<string, string | number>;
   as_of: string; days_left: number; expected_share_pct: number;
@@ -106,6 +182,60 @@ export interface TargetResult {
 }
 
 export interface AttainmentResponse { year: number; month: number | null; as_of: string; results: TargetResult[]; freshness: Freshness }
+
+/** One cell of a target table (targets/board.py). `started` is false for a period that has not begun. */
+export interface TargetCell {
+  target: number; actual: number; attainment_pct: number | null; expected_to_date: number; pace_pct: number | null;
+  status: TargetBlock["status"]; started: boolean;
+}
+
+export type TargetOptions = Record<"target_unit" | "product_group" | "agent" | "org", { value: string | number; label: string }[]>;
+
+interface TargetTable { year: number; as_of: string; measure: "amount" | "quantity"; options: TargetOptions }
+
+export interface TargetProgressResponse extends TargetTable {
+  unit: string | null; basis: TargetResult["pace_basis"] | null;
+  /** False when the year's target was spread over the months instead of entered per month. */
+  entered_months: boolean | null; entered_total: number | null; total: TargetCell | null;
+  months: { month: number; previous: number; /** 0 … 1 */ progress: number; own: TargetCell | null; running: TargetCell | null }[];
+  years: (TargetCell & { year: number; complete: boolean })[];
+}
+
+export interface TargetGridRow {
+  label: string; level: number; unit: string; filter: Record<string, string | number>;
+  cells: (TargetCell | null)[]; total: TargetCell | null;
+}
+
+export interface TargetGridResponse extends TargetTable {
+  rows_by: string[]; column: string; month: number | null; cumulative: boolean;
+  columns: { value: string | number; label: string; unit: string | null }[];
+  rows: TargetGridRow[]; total: { unit: string; cells: (TargetCell | null)[]; total: TargetCell | null } | null;
+  /** Sales that belong to no row because their agent, group … has no target. */
+  without_target: number | null;
+}
+
+type TargetSpan = Partial<TargetCell> & { actual: number };
+export interface TargetReportRow {
+  unit: string; filter: Record<string, string | number>; year_target: number | null;
+  period: TargetSpan; period_previous: number; period_change_pct: number | null;
+  month: TargetSpan; month_previous: number; month_change_pct: number | null;
+}
+export interface TargetReportResponse extends TargetTable {
+  month: number; by: string; month_complete: boolean; rows: (TargetReportRow & { label: string })[]; total: TargetReportRow | null;
+}
+
+/** The Rahkaran connection (ingest/api.py). */
+export interface SyncState {
+  configured: boolean; worker_alive: boolean;
+  running: null | { status: "pending" | "running"; since: string | null };
+  last_success: string | null; last_error: string | null;
+  can_refresh: boolean; reason: string; next_allowed_at: string | null;
+  reconciliation: null | {
+    checked_at: string | null; months: number;
+    /** Differences are brain minus Rahkaran. */
+    differing: { year: number; month: number; status: string; status_label: string; rows_diff: number; net_ex_tax_diff: number }[];
+  };
+}
 
 export interface DataQualityResponse {
   batch: null | {

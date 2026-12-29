@@ -12,6 +12,12 @@ export default defineConfig({
     outDir: "../backend/web/static/web",
     emptyOutDir: true,
     chunkSizeWarningLimit: 1200,
+    rollupOptions: {
+      output: {
+        // The font keeps a fixed name so the Django login page can use it too.
+        assetFileNames: (asset) => ((asset.name ?? "").endsWith(".woff2") ? "assets/vazirmatn[extname]" : "assets/[name]-[hash][extname]"),
+      },
+    },
   },
   server: {
     proxy: {

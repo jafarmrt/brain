@@ -1,19 +1,25 @@
 """Target attainment with pace: are we where we should be by today?
 
 For an annual target the expected share by today comes from, in order:
-  1. the monthly targets of the same scope, if all twelve are set;
+  1. the monthly targets of the same scope, if all twelve are set (or the
+     monthly targets this annual target was added up from);
   2. the seasonal pattern of the same scope over the last N years;
   3. the share of days elapsed (linear).
 Inside a month the share is the share of days elapsed.
+
+A scope without a target of its own gets the sum of the finer targets inside
+it (`targets.rollup`); such results carry `derived`.
 """
 
-from django.db.models import Q, Sum
+from django.db.models import Count, Min, Q, Sum
 
 from core import jalali
-from core.models import SiteSettings
+from core.models import SiteSettings, allowed_orgs
 from metrics.query import change_pct, scoped_lines
+from warehouse.models import SalesLine, SalesOrg
 
 from .models import Target
+from .rollup import Rollup, scope_of
 
 MEASURE_FIELD = {"net_ex_tax": "net_ex_tax", "net": "net", "gross": "gross"}
 
@@ -38,24 +44,42 @@ def quantity_family(target, settings):
 
 
 def _sum(qs, field, family=None):
-    flt = Q(product__uom__family=family) if family else Q()
+    flt = Q(uom__family=family) if family else Q()
     value = qs.aggregate(v=Sum(field, filter=flt))["v"]
     return float(value) if value is not None else 0.0
 
 
-def seasonal_profile(qs, year, measure, history_years):
-    """Average share of each month (1..12) over complete past years, or None."""
+def complete_years(year, history_years):
+    """Past years for which the warehouse holds sales in all twelve months."""
     rows = (
-        qs.filter(jyear__gte=year - history_years, jyear__lt=year)
-        .values("jyear", "jmonth").annotate(v=Sum(measure))
+        SalesLine.objects.filter(jyear__gte=year - history_years, jyear__lt=year)
+        .order_by().values("jyear").annotate(months=Count("jmonth", distinct=True))
     )
+    return {row["jyear"] for row in rows if row["months"] == 12}
+
+
+def seasonal_profile(qs, years, measure):
+    """Average share of each month (1..12) over the given complete years, or None.
+
+    A small agent or product group may well have a month without any sales;
+    that is part of its pattern. Only the year in which the scope started is
+    left out, because its first months are missing rather than empty.
+    """
+    if not years:
+        return None
     by_year = {}
-    for row in rows:
+    for row in qs.filter(jyear__in=years).order_by().values("jyear", "jmonth").annotate(v=Sum(measure)):
         by_year.setdefault(row["jyear"], {})[row["jmonth"]] = float(row["v"] or 0)
+    return profile_of(by_year, qs.aggregate(y=Min("jyear"))["y"])
+
+
+def profile_of(by_year, first_year):
+    """`seasonal_profile` from sales already added up: {year: {month: amount}}."""
     shares = []
-    for months in by_year.values():
+    for year, sales in by_year.items():
+        months = {month: max(amount, 0.0) for month, amount in sales.items()}
         total = sum(months.values())
-        if total > 0 and len(months) == 12:
+        if total > 0 and (year > first_year or len(months) == 12):
             shares.append([months.get(m, 0) / total for m in range(1, 13)])
     if not shares:
         return None
@@ -112,7 +136,12 @@ def _block(target_value, actual, share, months_left, warning_pct):
     }
 
 
-def evaluate(target, as_of, user=None, settings=None):
+def evaluate(target, as_of, user=None, settings=None, *, monthly_amounts=None, history=None):
+    """Compare one target with the sales in its scope.
+
+    monthly_amounts: {month: amount} the annual target was added up from.
+    history: `complete_years(...)`, when the caller has it already.
+    """
     settings = settings or SiteSettings.load()
     measure = MEASURE_FIELD[settings.target_measure]
     qs = scope_lines(target, user, settings)
@@ -135,11 +164,15 @@ def evaluate(target, as_of, user=None, settings=None):
         end = jalali.clamp(target.year, 12, jalali.month_length(target.year, 12))
         monthly = {t.month: t for t in _same_scope(target).filter(month__isnull=False)}
         if len(monthly) == 12 and all(t.amount for t in monthly.values()):
-            total = sum(float(t.amount) for t in monthly.values())
-            profile = [float(monthly[m].amount) / total for m in range(1, 13)]
+            monthly_amounts = {m: t.amount for m, t in monthly.items()}
+        total = sum(float(v) for v in (monthly_amounts or {}).values())
+        if total > 0:
+            profile = [float(monthly_amounts[m]) / total for m in range(1, 13)]
             basis = "monthly_targets"
         else:
-            profile = seasonal_profile(qs, target.year, measure, settings.seasonality_history_years)
+            if history is None:
+                history = complete_years(target.year, settings.seasonality_history_years)
+            profile = seasonal_profile(qs, history, measure)
             basis = "seasonal" if profile else "days"
             profile = profile or linear_profile(target.year)
         share = sum(profile[: month_now - 1]) + profile[month_now - 1] * fraction
@@ -150,10 +183,8 @@ def evaluate(target, as_of, user=None, settings=None):
 
     actual_amount = _sum(period_qs, measure)
     actual_qty = _sum(period_qs, "qty_base", family)
-    previous_qs = qs.filter(date__range=(
-        jalali.clamp(start.year - 1, start.month, start.day).togregorian(),
-        jalali.clamp(end.year - 1, end.month, end.day).togregorian(),
-    ))
+    previous_start, previous_end = jalali.previous_year_range(start, end)
+    previous_qs = qs.filter(date__range=(previous_start.togregorian(), previous_end.togregorian()))
     previous_amount = _sum(previous_qs, measure)
     last_month = target.month or 12
     period_end = jalali.clamp(target.year, last_month, jalali.month_length(target.year, last_month))
@@ -187,19 +218,83 @@ def evaluate(target, as_of, user=None, settings=None):
     }
 
 
+def visible_scopes(scopes, orgs):
+    """The scopes that lie entirely inside the branches a user may see.
+
+    A target that also covers other branches (the company, a product group) is
+    hidden: its number belongs to those branches too, and comparing it with
+    this user's branch alone would be wrong.
+    """
+    def confined(field, model, values):
+        """Which of `values` have sales structure or sales only in `orgs`."""
+        seen = {}
+        path = "org" if model is SalesOrg else "sales_org__org"
+        rows = model.objects.filter(**{f"{field}__in": values}).order_by().values_list(field, path).distinct()
+        for value, org in rows:
+            seen.setdefault(value, set()).add(org)
+        return {value for value, found in seen.items() if found <= orgs}
+
+    units = confined("target_unit", SalesOrg, {s["target_unit"] for s in scopes if "target_unit" in s})
+    agents = confined("agent", SalesLine, {s["agent"] for s in scopes if "agent" in s})
+    return [
+        s for s in scopes
+        if s.get("org") in orgs or s.get("target_unit") in units or s.get("agent") in agents
+    ]
+
+
 def attainment(year, *, month=None, dims=None, as_of=None, user=None):
     """Evaluate the targets of a period.
 
-    dims: None → every target; () → company target only; ('target_unit',) →
-    targets set on the target unit only; and so on.
+    dims: None → every target entered for the period; () → the company;
+    ('target_unit',) → every target unit; and so on. With dims given, a scope
+    that has no target of its own gets the sum of the finer ones.
     """
     settings = SiteSettings.load()
-    qs = Target.objects.filter(year=year, month=month).select_related("target_unit", "product_group", "agent")
+    targets = list(Target.objects.filter(year=year).select_related("target_unit", "product_group", "agent"))
+    own = {frozenset(scope_of(t).items()): t for t in targets if t.month == month}
+    if dims is None:
+        scopes = [dict(key) for key in own]
+        related = {key: target for key, target in own.items()}
+    else:
+        dims = [d for d in Target.DIMENSIONS if d in dims]
+        rollup = Rollup(targets)
+        related = {frozenset(zip(dims, key)): t for key, t in rollup.scopes(dims, month).items()}
+        scopes = [dict(key) for key in related]
+    orgs = allowed_orgs(user) if user is not None else None
+    if orgs is not None:
+        scopes = visible_scopes(scopes, orgs)
+    history = complete_years(year, settings.seasonality_history_years)
+
     results = []
-    for target in qs:
-        if dims is not None and set(target.dimension_key()) != set(dims):
-            continue
-        results.append(evaluate(target, as_of, user=user, settings=settings))
+    for scope in scopes:
+        key = frozenset(scope.items())
+        target, monthly_amounts, counts = own.get(key), None, {}
+        if dims is not None:
+            entered = target
+            target = Target(year=year, month=month, **{d: getattr(related[key], d) for d in scope})
+            family = quantity_family(target, settings)
+            for name, usable in (
+                ("amount", lambda t: True),
+                ("quantity", lambda t: quantity_family(t, settings) == family),
+            ):
+                value = getattr(entered, name) if entered else None
+                if value is None:
+                    found = rollup.value(scope, name, month, usable)
+                    if found is None:
+                        continue
+                    value, counts[name], by_month = found
+                    monthly_amounts = monthly_amounts or by_month
+                if month is None and not monthly_amounts:
+                    monthly_amounts = rollup.month_plan(scope, name, value, usable)
+                setattr(target, name, value)
+            if target.amount is None and target.quantity is None:
+                continue
+            target.id = entered.id if entered else None
+        result = evaluate(target, as_of, user=user, settings=settings,
+                          monthly_amounts=monthly_amounts, history=history)
+        result["derived"] = bool(counts)
+        result["derived_count"] = max(counts.values(), default=0)
+        results.append(result)
     order = {"behind": 0, "close": 1, "ahead": 2, "no_data": 3}
     results.sort(key=lambda r: (order[(r["amount"] or r["quantity"] or {"status": "no_data"})["status"]],
                                 (r["amount"] or r["quantity"] or {}).get("pace_pct") or 0))

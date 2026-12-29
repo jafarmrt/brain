@@ -1,4 +1,5 @@
 from django.conf import settings
+from django.core.validators import MinValueValidator
 from django.db import models
 
 from .normalize import normalize_text
@@ -40,6 +41,18 @@ class SiteSettings(models.Model):
         "حداقل پوشش بهای تمام‌شده (درصد)", default=80,
         help_text="اگر بهای تمام‌شده برای کمتر از این درصد اقلام ثبت شده باشد، سود و حاشیه با هشدار نمایش داده می‌شوند.",
     )
+    replace_max_missing_pct = models.PositiveSmallIntegerField(
+        "حداکثر حذف مجاز در «جایگزینی بازه» (درصد)", default=5,
+        help_text="اگر بیش از این درصد از اقلام موجودِ بازه در فایل تازه نباشد، ورود داده متوقف می‌شود تا حذف را تأیید کنید.",
+    )
+    earliest_year = models.PositiveSmallIntegerField(
+        "قدیمی‌ترین سال معتبر", default=1380,
+        help_text="ردیف‌هایی که تاریخشان پیش از این سال است اشتباه حساب و کنار گذاشته می‌شوند.",
+    )
+    future_days_allowed = models.PositiveSmallIntegerField(
+        "تاریخ آینده تا چند روز پذیرفته شود", default=0,
+        help_text="صفر یعنی فاکتورِ دیرتر از امروز کنار گذاشته می‌شود.",
+    )
     seasonality_history_years = models.PositiveSmallIntegerField(
         "سال‌های پایه الگوی فصلی", default=3,
         help_text="برای محاسبه «جایی که باید تا امروز می‌بودیم» از سهم ماه‌ها در این چند سال گذشته استفاده می‌شود.",
@@ -57,6 +70,27 @@ class SiteSettings(models.Model):
             ("area", "سطح (متر مربع)"), ("length", "طول (متر)"), ("count", "تعداد (عدد)"),
             ("weight", "وزن (کیلوگرم)"), ("volume", "حجم"), ("other", "سایر"),
         ],
+    )
+
+    customer_rhythm_years = models.PositiveSmallIntegerField(
+        "سال‌های پایه ریتم خرید مشتری", default=3,
+        help_text="فاصله معمول خرید هر مشتری از خریدهای همین چند سال اخیر حساب می‌شود.",
+    )
+    customer_overdue_factor = models.FloatField(
+        "مرز دیرکرد مشتری (چند برابر فاصله معمول)", default=2, validators=[MinValueValidator(1)],
+        help_text="مشتری‌ای که بیش از این چند برابرِ فاصله معمولِ خریدهایش خرید نکرده، «دیرکرده» نشان داده می‌شود.",
+    )
+    customer_overdue_min_days = models.PositiveSmallIntegerField(
+        "حداقل روز بدون خرید برای دیرکرد", default=45,
+        help_text="تا این تعداد روز پس از آخرین خرید، هیچ مشتری‌ای دیرکرده حساب نمی‌شود.",
+    )
+    customer_overdue_min_purchases = models.PositiveSmallIntegerField(
+        "حداقل خرید برای شناختن ریتم مشتری", default=3, validators=[MinValueValidator(2)],
+        help_text="مشتری‌ای که در کمتر از این تعداد روز خرید کرده، فاصله معمول ندارد و دیرکرده حساب نمی‌شود.",
+    )
+    customer_lost_days = models.PositiveSmallIntegerField(
+        "مرز از دست رفتن مشتری (روز بدون خرید)", default=365, validators=[MinValueValidator(1)],
+        help_text="مشتری‌ای که این تعداد روز خرید نکرده، از دست رفته حساب می‌شود.",
     )
 
     class Meta:

@@ -1,58 +1,78 @@
 import type { DataQualityResponse } from "../api";
-import { Card, Empty, ErrorBox, Loading } from "../components/bits";
+import { Card, Empty, ErrorBox, Loading, PageHead } from "../components/bits";
+import { Icon } from "../components/Icon";
 import { useApp } from "../context";
-import { faNumber } from "../format";
+import { faMoment, faNumber } from "../format";
 import { useApi } from "../hooks";
+import { SyncCard } from "../sync";
 
 const SEVERITY = {
-  error: { icon: "⛔", label: "خطا", className: "behind" },
-  warning: { icon: "⚠️", label: "هشدار", className: "close" },
-  info: { icon: "ℹ️", label: "اطلاع", className: "no_data" },
+  error: { icon: "error", label: "خطا" },
+  warning: { icon: "alert", label: "هشدار" },
+  info: { icon: "info", label: "برای اطلاع" },
 } as const;
+const ORDER = ["error", "warning", "info"] as const;
 
 export function Quality() {
   const { me } = useApp();
   const report = useApi<DataQualityResponse>("data-quality/");
   const batch = report.data?.batch;
+  const issues = report.data?.issues ?? [];
+  const errors = issues.filter((i) => i.severity === "error").length;
+  const warnings = issues.filter((i) => i.severity === "warning").length;
+  const failed = batch?.status === "failed";
+  const verdict = failed ? { tone: "error", icon: "error", text: "آخرین ورود داده ناموفق بود" } as const
+    : errors ? { tone: "error", icon: "error", text: `${faNumber(errors)} خطا باید برطرف شود` } as const
+    : warnings ? { tone: "warning", icon: "alert", text: `داده وارد شده، ولی ${faNumber(warnings)} هشدار دارد` } as const
+    : { tone: "ok", icon: "check", text: "داده سالم وارد شده است" } as const;
+
   return (
     <>
-      <div className="page-head">
-        <h1>کیفیت داده</h1>
-        <span className="sub">نتیجه بررسی آخرین ورود داده</span>
-      </div>
+      <PageHead title="کیفیت داده">نتیجه بررسی آخرین ورود داده</PageHead>
       {report.error && <ErrorBox message={report.error} />}
-      {report.loading ? <Loading height={200} /> : !batch ? (
+      {report.loading ? <Loading height={200} /> : !batch ? !report.error && (
         <Empty>هنوز داده‌ای وارد نشده است.</Empty>
       ) : (
         <div className="stack">
-          <Card title={`${batch.source} — ${batch.status_label}`}>
+          <Card>
+            <div className={`verdict ${verdict.tone}`}>
+              <Icon name={verdict.icon} size={32} />
+              <div>
+                <h2>{verdict.text}</h2>
+                <p className="muted">
+                  {batch.source}، {batch.status_label}
+                  {batch.finished_at && `، ${faMoment(batch.finished_at)}`}
+                </p>
+              </div>
+              {me?.can_admin && (
+                <div className="verdict-actions">
+                  <a className="btn primary" href="/admin/ingest/importbatch/add/">ورود داده تازه</a>
+                  <a className="btn" href={`/admin/ingest/importbatch/${batch.id}/change/`}>جزئیات این ورود</a>
+                </div>
+              )}
+            </div>
             <div className="facts">
               <div className="fact"><span>ردیف خوانده‌شده</span><b>{faNumber(batch.rows_read)}</b></div>
               <div className="fact"><span>ردیف بارگذاری‌شده</span><b>{faNumber(batch.rows_loaded)}</b></div>
               <div className="fact"><span>ردیف ردشده</span><b>{faNumber(batch.rows_rejected)}</b></div>
-              <div className="fact"><span>زمان</span><b>{batch.finished_at ? new Date(batch.finished_at).toLocaleString("fa-IR") : "—"}</b></div>
             </div>
-            {me?.can_admin && (
-              <p className="small"><a href={`/admin/ingest/importbatch/${batch.id}/change/`}>جزئیات در پنل مدیریت</a> · <a href="/admin/ingest/importbatch/add/">ورود داده تازه</a></p>
-            )}
           </Card>
-          <Card title="موارد">
-            {report.data!.issues.length === 0 ? <Empty>موردی گزارش نشده است.</Empty> : (
-              <div className="table-wrap">
-                <table className="data">
-                  <thead><tr><th>شدت</th><th>شرح</th><th className="num">تعداد</th><th>نمونه‌ها</th></tr></thead>
-                  <tbody>
-                    {report.data!.issues.map((issue, i) => (
-                      <tr key={i}>
-                        <td><span className={`status ${SEVERITY[issue.severity].className}`}>{SEVERITY[issue.severity].icon} {SEVERITY[issue.severity].label}</span></td>
-                        <td style={{ whiteSpace: "normal" }}>{issue.message}</td>
-                        <td className="num">{faNumber(issue.count)}</td>
-                        <td style={{ whiteSpace: "normal" }} className="muted small">{issue.samples.slice(0, 5).join("، ")}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+          <SyncCard />
+          <Card title="یافته‌ها" unit="مهم‌ترین‌ها اول">
+            {issues.length === 0 ? <Empty>موردی گزارش نشده است.</Empty> : (
+              <ul className="issues">
+                {ORDER.flatMap((s) => issues.filter((i) => i.severity === s)).map((issue, i) => (
+                  <li key={i} className={issue.severity}>
+                    <Icon name={SEVERITY[issue.severity].icon} />
+                    <div>
+                      <span className="tag">{SEVERITY[issue.severity].label}</span>
+                      <p>{issue.message}</p>
+                      {issue.samples.length > 0 && <p className="muted small">نمونه: {issue.samples.slice(0, 5).join("، ")}</p>}
+                    </div>
+                    <b>{faNumber(issue.count)} مورد</b>
+                  </li>
+                ))}
+              </ul>
             )}
           </Card>
         </div>

@@ -1,19 +1,28 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 
 import type { MetricDef } from "../api";
 import { changeDirection, changeText, type Direction } from "../format";
+import { Icon } from "./Icon";
 
-export function Delta({ change, higherIsBetter = true, label }: { change: number | null | undefined; higherIsBetter?: boolean; label?: string }) {
-  const direction: Direction = changeDirection(change, higherIsBetter);
-  const meaning = direction === "good" ? "بهتر" : direction === "bad" ? "بدتر" : "بدون تغییر";
+/** A change against last year. `words` spells out the direction («کمتر از پارسال»). */
+export function Delta({ change, higherIsBetter = true, words = false, neutral = false }: {
+  change: number | null | undefined; higherIsBetter?: boolean; words?: boolean;
+  /** For a change that is neither good nor bad in itself, such as a price. */
+  neutral?: boolean;
+}) {
+  const direction: Direction = neutral ? "flat" : changeDirection(change, higherIsBetter);
+  const known = change !== null && change !== undefined;
+  const moved = known && Math.abs(change) >= 0.05;
+  const word = !known ? "پارسال داده‌ای نبود" : !moved ? "نسبت به پارسال" : change > 0 ? "بیشتر از پارسال" : "کمتر از پارسال";
   return (
-    <span className={`delta ${direction}`} title={label ? `${label} — ${meaning}` : meaning}>
-      {changeText(change)}
+    <span className={`delta ${direction}`} title={word}>
+      {known || !words ? changeText(change) : ""}
+      {words ? <span className="delta-words"> {word}</span> : <span className="visually-hidden"> {word}</span>}
     </span>
   );
 }
 
-const STATUS_LABEL = { ahead: "جلوتر از برنامه", close: "نزدیک برنامه", behind: "عقب از برنامه", no_data: "بدون داده" };
+export const STATUS_LABEL = { ahead: "جلوتر از برنامه", close: "نزدیک برنامه", behind: "عقب از برنامه", no_data: "بدون داده" };
 
 export function Status({ status }: { status: keyof typeof STATUS_LABEL }) {
   return (
@@ -29,16 +38,34 @@ export function Loading({ height = 120 }: { height?: number }) {
 }
 
 export function ErrorBox({ message }: { message: string }) {
-  return <div className="notice error" role="alert">خطا در دریافت داده: {message}</div>;
+  return (
+    <div className="notice error" role="alert">
+      <Icon name="error" />
+      <span>خطا در دریافت داده: {message}</span>
+      <button type="button" className="link-btn" onClick={() => window.location.reload()}>تلاش دوباره</button>
+    </div>
+  );
 }
 
 export function Empty({ children }: { children: ReactNode }) {
-  return <div className="notice">{children}</div>;
+  return <div className="notice"><Icon name="info" /><span>{children}</span></div>;
 }
 
-export function Card({ title, unit, actions, children }: { title?: ReactNode; unit?: string; actions?: ReactNode; children: ReactNode }) {
+export function PageHead({ title, children }: { title: string; children?: ReactNode }) {
+  useEffect(() => {
+    document.title = `${title} | تحلیل فروش`;
+  }, [title]);
   return (
-    <section className="card">
+    <div className="page-head">
+      <h1>{title}</h1>
+      {children && <span className="sub">{children}</span>}
+    </div>
+  );
+}
+
+export function Card({ title, unit, actions, className, children }: { title?: ReactNode; unit?: ReactNode; actions?: ReactNode; className?: string; children: ReactNode }) {
+  return (
+    <section className={`card${className ? ` ${className}` : ""}`}>
       {(title || actions) && (
         <div className="card-head">
           <div>
@@ -81,8 +108,8 @@ export function Tabs<T extends string>({ value, options, onChange }: {
   );
 }
 
-/** The definition of a metric, shown when a number is clicked. */
-export function MetricInfo({ metric, onClose, extra }: { metric: MetricDef; onClose: () => void; extra?: ReactNode }) {
+/** A small dialog; Escape, the button and a click outside close it. */
+export function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", onKey);
@@ -90,17 +117,16 @@ export function MetricInfo({ metric, onClose, extra }: { metric: MetricDef; onCl
   }, [onClose]);
   return (
     <div className="popover-backdrop" onClick={onClose}>
-      <div className="popover" role="dialog" aria-modal="true" aria-label={metric.label} onClick={(e) => e.stopPropagation()}>
-        <h3>{metric.label}</h3>
-        <p>{metric.description}</p>
-        {extra}
+      <div className="popover" role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
+        <h3>{title}</h3>
+        {children}
         <button type="button" className="icon-btn" onClick={onClose} autoFocus>بستن</button>
       </div>
     </div>
   );
 }
 
-export function useToggle(initial = false): [boolean, () => void, (v: boolean) => void] {
-  const [value, setValue] = useState(initial);
-  return [value, () => setValue((v) => !v), setValue];
+/** The definition of a metric, shown when a number is clicked. */
+export function MetricInfo({ metric, onClose, extra }: { metric: Pick<MetricDef, "label" | "description">; onClose: () => void; extra?: ReactNode }) {
+  return <Dialog title={metric.label} onClose={onClose}><p>{metric.description}</p>{extra}</Dialog>;
 }

@@ -2,7 +2,7 @@ from django.test import SimpleTestCase
 
 from core import jalali
 from core.models import UnitOfMeasure
-from core.normalize import normalize_code, normalize_text
+from core.normalize import normalize_code, normalize_text, parse_number
 
 
 class NormalizeTests(SimpleTestCase):
@@ -18,7 +18,9 @@ class NormalizeTests(SimpleTestCase):
 
     def test_whitespace_zwnj_and_blank(self):
         self.assertEqual(normalize_text("  هزینه  ها  "), "هزینه ها")
-        self.assertEqual(normalize_text("می ‌ خواهم"), "می‌خواهم")
+        self.assertEqual(normalize_text("می \u200c خواهم"), "می خواهم")
+        self.assertEqual(normalize_text("می\u200cخواهم"), normalize_text("می خواهم"))
+        self.assertEqual(normalize_text("\u202bشرکت\u202c الف\u200f"), "شرکت الف")
         self.assertIsNone(normalize_text("   "))
         self.assertIsNone(normalize_text(float("nan")))
 
@@ -26,6 +28,16 @@ class NormalizeTests(SimpleTestCase):
         self.assertEqual(normalize_code(987650001.0), "987650001")
         self.assertEqual(normalize_code("۱۴۰۵/۰۸/۲۵"), "1405/08/25")
         self.assertEqual(normalize_code(" X9001 "), "X9001")
+
+    def test_numbers_written_as_text(self):
+        for text, expected in (("1,000", 1000), ("۱٬۲۳۴٫۵", 1234.5), ("(1,234)", -1234), ("50-", -50),
+                               ("-3.5", -3.5), (" 12 ", 12), (7, 7), ("1e3", 1000)):
+            self.assertEqual(parse_number(text), expected, text)
+        for blank in (None, "", " ", "-", float("nan")):
+            self.assertIsNone(parse_number(blank))
+        for bad in ("abc", "1.2.3", "12 متر", "#N/A", "--5", "1,5", "5/32", float("inf")):
+            with self.assertRaises(ValueError, msg=bad):
+                parse_number(bad)
 
 
 class JalaliTests(SimpleTestCase):
@@ -37,6 +49,17 @@ class JalaliTests(SimpleTestCase):
 
     def test_clamp_moves_30_esfand_in_common_year(self):
         self.assertEqual(jalali.clamp(1405, 12, 30).day, 29)
+
+    def test_same_period_last_year_keeps_whole_months_whole(self):
+        def previous(start, end):
+            pair = jalali.previous_year_range(jalali.parse(start), jalali.parse(end))
+            return tuple(d.strftime("%Y/%m/%d") for d in pair)
+
+        # 1403 is a leap year: the whole of 1404 is compared with all 366 days of it.
+        self.assertEqual(previous("1404/01/01", "1404/12/29"), ("1403/01/01", "1403/12/30"))
+        self.assertEqual(previous("1403/01/01", "1403/12/30"), ("1402/01/01", "1402/12/29"))
+        self.assertEqual(previous("1404/01/01", "1404/12/28"), ("1403/01/01", "1403/12/28"))
+        self.assertEqual(previous("1405/01/01", "1405/08/25"), ("1404/01/01", "1404/08/25"))
 
     def test_parse_formats(self):
         self.assertEqual(jalali.parse("1405/08/25").month, 8)

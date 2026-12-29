@@ -39,6 +39,12 @@ def frame(*lines):
     return pd.DataFrame([{HEADERS[k]: v for k, v in item.items()} for item in lines])
 
 
+def refund(amount, date, **overrides):
+    """A return whose net excl. tax is −`amount`."""
+    return line(**{"doc_type": "فاکتور برگشتی", "date": date, "gross": -amount, "additions": 0, "deductions": 0,
+                   "net": -amount, "net_ex_tax": -amount, "qty": -1, "qty2": -1, **overrides})
+
+
 def sale(amount, date, **overrides):
     """A sale whose net excl. tax is `amount`."""
     return line(date=date, gross=amount, additions=0, deductions=0, net=amount, net_ex_tax=amount, **overrides)

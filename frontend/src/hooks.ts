@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useSearchParams } from "react-router-dom";
 
 import { get, type Params } from "./api";
@@ -7,8 +7,24 @@ interface State<T> { data: T | null; error: string | null; loading: boolean }
 
 const cache = new Map<string, unknown>();
 
+// Counts how often the data behind the API changed while the app was open.
+let dataVersion = 0;
+const listeners = new Set<() => void>();
+const subscribe = (listener: () => void) => {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+};
+
+/** New data arrived: forget every cached answer and fetch what is on screen again. */
+export function refreshData() {
+  cache.clear();
+  dataVersion += 1;
+  listeners.forEach((listener) => listener());
+}
+
 /** Fetch an API path; re-fetches when the params change. Results are cached for the session. */
 export function useApi<T>(path: string | null, params?: Params): State<T> {
+  const version = useSyncExternalStore(subscribe, () => dataVersion);
   const key = path ? `${path}?${JSON.stringify(params ?? {})}` : "";
   const [state, setState] = useState<State<T>>(() => ({
     data: (cache.get(key) as T) ?? null, error: null, loading: !!path && !cache.has(key),
@@ -24,7 +40,7 @@ export function useApi<T>(path: string | null, params?: Params): State<T> {
     setState((s) => ({ ...s, loading: true, error: null }));
     get<T>(path, params)
       .then((data) => {
-        cache.set(key, data);
+        if (version === dataVersion) cache.set(key, data); // an answer from before the refresh is not kept
         if (alive) setState({ data, error: null, loading: false });
       })
       .catch((err: Error) => alive && setState({ data: null, error: err.message, loading: false }));
@@ -32,7 +48,7 @@ export function useApi<T>(path: string | null, params?: Params): State<T> {
       alive = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);
+  }, [key, version]);
   return state;
 }
 

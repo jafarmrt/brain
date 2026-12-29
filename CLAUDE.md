@@ -11,13 +11,14 @@ Brain: sales analytics and decision support for a company whose ERP is Rahkaran.
 ## Architecture rules
 
 - **One source contract.** Every source (Excel now, Rahkaran SQL view later) returns the columns in `ingest/contract.py`; nothing downstream knows the source. A new column needs a line in the contract and in `docs/data-contract.md`.
-- **One definition per KPI.** Metrics live only in `metrics/definitions.py` (label, description shown to users, formula). Views and the front end never compute a KPI themselves.
+- **One definition per KPI.** Metrics live only in `metrics/definitions.py` (label, description shown to users, formula). Views and the front end never compute a KPI themselves. Analyses that are not one number (causes of a change, customer status) are calculated in `metrics/drivers.py` and `metrics/customers.py`, with their labels and explanations also in `definitions.py`.
 - **Normalise at the door.** All text goes through `core.normalize` (Arabic ي/ك, digits, spacing) and the admin `ValueAlias` table during import.
 - **Only three sales-structure columns are stored**: organisation (branch) → channel → section. «گروه فروش», «حوزه فروش» and «حوزه فروش اصلی» are derived; see `docs/data-contract.md`.
 - **Quantities are added up only within one unit family** (`core.UnitOfMeasure.family`); `qty_base` is in the family's base unit.
 - **Services are separate from goods** (`Product.kind`, from `SiteSettings.service_level0_values`); metrics default to `kind=product`.
 - **Everything the business may change is a setting** (`core.SiteSettings`, admin tables), never a constant.
-- **Branch access** (`core.AccessScope`) is applied in `metrics.query.scoped_lines`; every new query must start there.
+- **Branch access** (`core.AccessScope`) is applied in `metrics.query.scoped_lines`; every new query must start there. Targets go through `targets.attainment.visible_scopes`; free-text samples and messages are only for users without a branch limit.
+- **A setting that changes stored values** (services, unit factors, aliases) must also be applied to existing rows in `warehouse/recompute.py`; uploaded files are not kept.
 - Admin labels, verbose names and help texts are Persian.
 
 ## Front end (`frontend/`)
@@ -27,6 +28,9 @@ Brain: sales analytics and decision support for a company whose ERP is Rahkaran.
 - Global filters live in the URL (`hooks.ts` → `useFilters`); every view must be bookmarkable.
 - Never compute a KPI in the front end; ask the API (`metrics/definitions.py`).
 - Charts: colour tokens in `styles.css` (validated palette, light and dark); categorical colours follow the entity in fixed slot order; status colours always with a label; legends are HTML, not ECharts; time runs right to left (`xAxis.inverse`).
+- Each page answers its question first: a plain-words verdict from the API status, then what to look at first, then charts and tables.
+- Dimensions (labels, drill order, filter names) live only in `dimensions.ts`; dates are written in words with `faDate` / `faRange`; table numbers go through `columnValue` so decimals line up.
+- `assets/vazirmatn.woff2` keeps its unhashed name in the build because the Django login page uses it.
 - CSS uses logical properties (`margin-inline-start`, `inset-inline-start`) so RTL works.
 
 ## Checks before pushing

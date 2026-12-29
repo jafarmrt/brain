@@ -7,22 +7,68 @@ product_group, level0..level3, agent, customer, city, product (comma lists).
 """
 
 from django.db.models import Max, Min
+from django.http import StreamingHttpResponse
 from rest_framework.decorators import api_view
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.response import Response
 
 from core import jalali
 from core.models import SiteSettings, allowed_orgs
 from ingest.models import ImportBatch
+from targets import board
 from targets.attainment import attainment
 from targets.models import ProductGroup, Target, TargetUnit
-from warehouse.models import SalesOrg
+from warehouse.models import Agent, SalesOrg
 
-from . import definitions, query
+from . import customers, definitions, drivers, query, tables
+
+
+KINDS = {"product", "service", "all"}
+
+
+def _whole_number(params, key, label, low, high):
+    if not params.get(key):
+        return
+    try:
+        valid = low <= int(params[key]) <= high
+    except ValueError:
+        valid = False
+    if not valid:
+        raise ValidationError(f"«{label}» نامعتبر است: {params[key]}")
 
 
 def _params(request):
-    return {key: request.query_params.get(key) for key in request.query_params}
+    """Query parameters, checked: a bad address gets an explanation, not a server error."""
+    params = {key: request.query_params.get(key) for key in request.query_params}
+    _whole_number(params, "year", "سال", 1300, 1500)
+    _whole_number(params, "month", "ماه", 1, 12)
+    _whole_number(params, "limit", "تعداد ردیف", 0, 1_000_000)
+    _whole_number(params, "page", "صفحه", 1, 1_000_000)
+    for key, label in (("target_unit", "واحد هدف"), ("product_group", "گروه کالا")):
+        if not all(v.strip().isdecimal() for v in (params.get(key) or "").split(",") if v):
+            raise ValidationError(f"«{label}» نامعتبر است: {params[key]}")
+    if params.get("kind") and params["kind"] not in KINDS:
+        raise ValidationError(f"«نوع» نامعتبر است: {params['kind']}")
+    dates = {}
+    for key, label in (("from", "از تاریخ"), ("to", "تا تاریخ"), ("as_of", "تا امروز")):
+        if params.get(key):
+            try:
+                dates[key] = jalali.parse(params[key])
+            except ValueError:
+                raise ValidationError(f"«{label}» نامعتبر است: {params[key]}")
+    if ("from" in dates) != ("to" in dates):
+        raise ValidationError("«از تاریخ» و «تا تاریخ» باید با هم بیایند.")
+    if "from" in dates and dates["from"] > dates["to"]:
+        raise ValidationError("«از تاریخ» بعد از «تا تاریخ» است.")
+    return params
+
+
+def _checked(function, *args, **kwargs):
+    """Call an analysis; an unknown name in the address is the caller's mistake, not a server error."""
+    try:
+        return function(*args, **kwargs)
+    except KeyError as exc:
+        raise ValidationError(str(exc.args[0]))
 
 
 def _metric_names(request, default):
@@ -67,15 +113,17 @@ def metric_catalogue(request):
 def filter_options(request):
     orgs = allowed_orgs(request.user)
     sales_orgs = SalesOrg.objects.all()
+    units = TargetUnit.objects.filter(is_active=True)
     if orgs is not None:
         sales_orgs = sales_orgs.filter(org__in=orgs)
+        units = units.filter(sales_orgs__org__in=orgs).distinct()
     lines = query.scoped_lines(request.user)
     span = lines.aggregate(first=Min("jyear"), last=Max("jyear"))
     return Response({
         "years": list(range(span["first"], span["last"] + 1)) if span["first"] else [],
         "months": [{"value": i + 1, "label": name} for i, name in enumerate(jalali.MONTH_NAMES)],
         "sales_orgs": [{"org": s.org, "channel": s.channel, "section": s.section} for s in sales_orgs],
-        "target_units": [{"id": u.id, "name": u.name} for u in TargetUnit.objects.filter(is_active=True)],
+        "target_units": [{"id": u.id, "name": u.name} for u in units],
         "product_groups": [{"id": g.id, "name": g.name} for g in ProductGroup.objects.filter(is_active=True)],
         "level0": sorted({v for v in lines.values_list("product__level0", flat=True).distinct() if v}),
         "freshness": _freshness(),
@@ -85,8 +133,9 @@ def filter_options(request):
 @api_view(["GET"])
 def kpis(request):
     names = _metric_names(request, "net_ex_tax,sales_ex_tax,returns_ex_tax,discount_pct,return_ratio,invoice_count,customer_count,qty_area")
-    result = query.kpis(request.user, _params(request), names)
-    coverage = query.compute(["cost_coverage_pct"], query.lines(request.user, _params(request), query.resolve_period(_params(request))))
+    params = _params(request)
+    result = query.kpis(request.user, params, names)
+    coverage = query.compute(["cost_coverage_pct"], query.lines(request.user, params, query.resolve_period(params)))
     settings = SiteSettings.load()
     result["warnings"] = []
     if any(n in names for n in ("gross_margin", "margin_pct")):
@@ -105,36 +154,24 @@ def breakdown(request):
     params = _params(request)
     by = [b for b in (params.get("by") or "channel").split(",") if b]
     names = _metric_names(request, "net_ex_tax")
-    period = query.resolve_period(params)
     try:
-        rows = query.compute(names, query.lines(request.user, params, period), group_by=by)
-        previous = query.compute(names, query.lines(request.user, params, period.previous_year()), group_by=by)
+        result = query.breakdown(request.user, params, names, by)
     except KeyError as exc:
         raise ValidationError(str(exc.args[0]))
-    total = query.compute(names, query.lines(request.user, params, period))
-    previous_by_key = {tuple(r["key"].values()): r["values"] for r in previous}
-    sort_metric = names[0]
-    for row in rows:
-        before = previous_by_key.get(tuple(row["key"].values()), {})
-        row["label"] = query.row_label(row["key"])
-        row["filter"] = query.row_filter(by, row["key"])
-        row["previous"] = {n: before.get(n) for n in names}
-        row["change_pct"] = {n: query.change_pct(row["values"][n], before.get(n)) for n in names}
-        value, whole = row["values"][sort_metric], total[sort_metric]
-        row["share_pct"] = value / whole * 100 if value is not None and whole else None
-    rows.sort(key=lambda r: r["values"][sort_metric] or 0, reverse=True)
     limit = int(params.get("limit") or 0)
-    return Response({
-        "period": period.as_dict(), "previous_period": period.previous_year().as_dict(), "by": by,
-        "metrics": names, "total": total, "count": len(rows), "rows": rows[:limit] if limit else rows,
-    })
+    if limit:
+        result["rows"] = result["rows"][:limit]
+    return Response(result)
 
 
 @api_view(["GET"])
 def timeseries(request):
     params = _params(request)
     names = _metric_names(request, "net_ex_tax")
-    years = [int(y) for y in (params.get("years") or "").split(",") if y]
+    try:
+        years = [int(y) for y in (params.get("years") or "").split(",") if y]
+    except ValueError:
+        raise ValidationError(f"«سال‌ها» نامعتبر است: {params['years']}")
     qs = query.apply_filters(query.scoped_lines(request.user), params)
     if years:
         qs = qs.filter(jyear__in=years)
@@ -168,21 +205,144 @@ def target_attainment(request):
     })
 
 
+def _board_options(request, params):
+    """The year, the day and the one unit, group, agent or branch a target table is narrowed to."""
+    latest = query.latest_data_date()
+    measure = params.get("measure") or "amount"
+    if measure not in board.MEASURES:
+        raise ValidationError(f"«مبلغ یا مقدار» نامعتبر است: {measure}")
+    base = {}
+    for name in Target.DIMENSIONS:
+        value = params.get(name)
+        if not value:
+            continue
+        if name == "agent":
+            # An agent who has no sales in brain has no targets either: match nothing.
+            value = Agent.objects.filter(name=value).values_list("id", flat=True).first() or -1
+        elif name != "org":
+            if not value.isdecimal():
+                raise ValidationError("در صفحه هدف از هر فیلتر فقط یک مورد را می‌توان انتخاب کرد.")
+            value = int(value)
+        base[name] = value
+    return int(params.get("year") or latest.year), {
+        "measure": measure, "base": base, "user": request.user,
+        "as_of": jalali.parse(params["as_of"]) if params.get("as_of") else latest,
+    }
+
+
+@api_view(["GET"])
+def target_progress(request):
+    """One scope month by month, added up, and beside the years before."""
+    year, options = _board_options(request, _params(request))
+    return Response(board.progress(year, **options))
+
+
+@api_view(["GET"])
+def target_grid(request):
+    """Targets in two directions: agent × product group, unit → agent × month, …"""
+    params = _params(request)
+    year, options = _board_options(request, params)
+    rows = [d for d in (params.get("by") or "target_unit").split(",") if d]
+    month = int(params["month"]) if params.get("month") else None
+    return Response(_checked(board.grid, year, rows, params.get("across") or "month", month=month,
+                             cumulative=params.get("cumulative") in ("1", "true"), **options))
+
+
+@api_view(["GET"])
+def target_report(request):
+    """Start of the year to a month, and that month alone, against target and last year."""
+    params = _params(request)
+    year, options = _board_options(request, params)
+    month = int(params["month"]) if params.get("month") else None
+    return Response(_checked(board.report, year, params.get("by") or "product_group", month=month, **options))
+
+
 @api_view(["GET"])
 def data_quality(request):
     batch = ImportBatch.objects.order_by("-started_at").first()
     if batch is None:
         return Response({"batch": None, "issues": []})
+    # Samples and messages quote values of any branch, so only people who may
+    # see every branch get them.
+    unrestricted = allowed_orgs(request.user) is None
     return Response({
         "batch": {
             "id": batch.id, "source": batch.get_source_display(), "status": batch.status,
             "status_label": batch.get_status_display(), "rows_read": batch.rows_read,
             "rows_loaded": batch.rows_loaded, "rows_rejected": batch.rows_rejected,
             "finished_at": batch.finished_at.isoformat() if batch.finished_at else None,
-            "message": batch.message,
+            "message": batch.message if unrestricted else "",
         },
         "issues": [
-            {"severity": i.severity, "code": i.code, "message": i.message, "count": i.count, "samples": i.samples}
+            {"severity": i.severity, "code": i.code, "message": i.message, "count": i.count,
+             "samples": i.samples if unrestricted else []}
             for i in batch.issues.all()
         ],
     })
+
+
+LINES_PER_PAGE = 50
+
+
+@api_view(["GET"])
+def sales_drivers(request):
+    """Why sales changed: quantity, mix, price, products that came or went."""
+    params = _params(request)
+    result = _checked(drivers.explain, request.user, params, params.get("by") or "product_group",
+                      params.get("compare") or "product")
+    limit = int(params.get("limit") or 0)
+    if limit:
+        result["rows"] = result["rows"][:limit]
+    return Response(result)
+
+
+@api_view(["GET"])
+def sales_movers(request):
+    """Who and what gained or lost the most, in rials."""
+    params = _params(request)
+    return Response(_checked(drivers.movers, request.user, params, params.get("by") or "customer",
+                             int(params.get("limit") or 8)))
+
+
+@api_view(["GET"])
+def customer_overview(request):
+    params = _params(request)
+    result = _checked(customers.overview, request.user, params, params.get("status") or "overdue")
+    limit = int(params.get("limit") or 0)
+    if limit:
+        result["rows"] = result["rows"][:limit]
+    return Response(result)
+
+
+@api_view(["GET"])
+def customer_profile(request, code):
+    result = customers.profile(request.user, _params(request), code)
+    if result is None:
+        raise NotFound("این مشتری پیدا نشد یا در محدوده دسترسی شما خریدی ندارد.")
+    return Response(result)
+
+
+@api_view(["GET"])
+def sales_matrix(request):
+    params = _params(request)
+    metric = _metric_names(request, "net_ex_tax")[0]
+    return Response(_checked(tables.matrix, request.user, params, metric, params.get("by") or "level2",
+                             params.get("across") or "month_of_year"))
+
+
+@api_view(["GET"])
+def daily_sales(request):
+    return Response(tables.daily(request.user, _params(request)))
+
+
+@api_view(["GET"])
+def invoice_lines(request):
+    params = _params(request)
+    return Response(tables.line_page(request.user, params, int(params.get("page") or 1), LINES_PER_PAGE))
+
+
+@api_view(["GET"])
+def invoice_lines_csv(request):
+    response = StreamingHttpResponse(tables.export_csv(request.user, _params(request)), content_type="text/csv; charset=utf-8")
+    response["Content-Disposition"] = 'attachment; filename="invoice-lines.csv"'
+    return response

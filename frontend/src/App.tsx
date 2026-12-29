@@ -1,21 +1,31 @@
 import { useEffect, useState } from "react";
-import { NavLink, Route, Routes, useSearchParams } from "react-router-dom";
+import { Link, NavLink, Route, Routes, useLocation, useSearchParams } from "react-router-dom";
 
+import { csrfToken } from "./api";
+import { ErrorBox } from "./components/bits";
+import { Icon, type IconName } from "./components/Icon";
 import { useApp } from "./context";
-import { faDigits } from "./format";
+import { faDate, faMoment } from "./format";
 import { FILTER_KEYS } from "./hooks";
+import { CustomerFile } from "./pages/CustomerFile";
+import { Customers } from "./pages/Customers";
+import { Drivers } from "./pages/Drivers";
 import { Explore } from "./pages/Explore";
 import { Overview } from "./pages/Overview";
 import { Quality } from "./pages/Quality";
 import { Targets } from "./pages/Targets";
 import { Trend } from "./pages/Trend";
+import { SyncButton } from "./sync";
 
-const NAV = [
-  { to: "/", label: "خلاصه", end: true },
-  { to: "/targets", label: "هدف و عملکرد" },
-  { to: "/trend", label: "روند ماهانه" },
-  { to: "/explore", label: "تحلیل جزئیات" },
-  { to: "/quality", label: "کیفیت داده" },
+// On a phone the last page is reached from the data date in the top bar, so the bottom bar keeps room for thumbs.
+const NAV: { to: string; label: string; short: string; icon: IconName; end?: boolean; wide?: boolean }[] = [
+  { to: "/", label: "خلاصه", short: "خلاصه", icon: "home", end: true },
+  { to: "/targets", label: "هدف و عملکرد", short: "هدف", icon: "target" },
+  { to: "/why", label: "علت تغییر فروش", short: "علت", icon: "reason" },
+  { to: "/customers", label: "مشتریان", short: "مشتری", icon: "people" },
+  { to: "/trend", label: "روند فروش", short: "روند", icon: "trend" },
+  { to: "/explore", label: "تحلیل جزئیات", short: "جزئیات", icon: "explore" },
+  { to: "/quality", label: "کیفیت داده", short: "داده", icon: "quality", wide: true },
 ];
 
 type Theme = "auto" | "light" | "dark";
@@ -43,56 +53,94 @@ function useTheme(): [Theme, () => void] {
   return [theme, () => setTheme(order[(order.indexOf(theme) + 1) % order.length])];
 }
 
-function csrfToken(): string {
-  return document.cookie.split("; ").find((c) => c.startsWith("csrftoken="))?.split("=")[1] ?? "";
+const THEME: Record<Theme, { icon: IconName; label: string }> = {
+  auto: { icon: "auto", label: "پوسته: مثل سیستم" },
+  light: { icon: "sun", label: "پوسته: روشن" },
+  dark: { icon: "moon", label: "پوسته: تیره" },
+};
+
+/** First run: there is nothing to chart yet, so say what to do next. */
+function Welcome({ canAdmin }: { canAdmin: boolean }) {
+  return (
+    <div className="card welcome">
+      <Icon name="bars" size={40} />
+      <h1>هنوز داده‌ای برای نمایش نیست</h1>
+      {canAdmin ? (
+        <>
+          <p className="muted">فایل اکسل فروش را وارد کنید تا نمودارها و هدف‌ها این‌جا دیده شوند.</p>
+          <a className="btn primary" href="/admin/ingest/importbatch/add/">ورود داده</a>
+        </>
+      ) : <p className="muted">پس از ورود داده یا دریافت دسترسی به یک شعبه، گزارش‌ها این‌جا دیده می‌شوند. از مدیر سامانه بپرسید.</p>}
+    </div>
+  );
 }
 
 export function App() {
-  const { me, options } = useApp();
+  const { me, options, error } = useApp();
   const [theme, cycleTheme] = useTheme();
+  const { pathname } = useLocation();
   const [search] = useSearchParams();
   // Keep the global filters when moving between pages.
   const carried = new URLSearchParams([...search.entries()].filter(([k]) => (FILTER_KEYS as readonly string[]).includes(k))).toString();
   const fresh = options?.freshness;
+  const empty = !!options && options.years.length === 0 && pathname !== "/quality";
+
+  useEffect(() => {
+    // Braces matter: newer browsers return a promise from scrollTo, and React would call it as a clean-up.
+    window.scrollTo(0, 0);
+  }, [pathname]);
 
   return (
     <div className="shell">
+      <a className="skip-link" href="#main">رفتن به محتوا</a>
+      <aside className="side">
+        <span className="brand"><Icon name="bars" size={22} /> تحلیل فروش</span>
+        <nav className="sidenav" aria-label="صفحه‌ها">
+          {NAV.map((item) => (
+            <NavLink key={item.to} to={{ pathname: item.to, search: carried }} end={item.end} className={item.wide ? "not-phone" : undefined}>
+              <Icon name={item.icon} />
+              <span className="long">{item.label}</span>
+              <span className="short">{item.short}</span>
+            </NavLink>
+          ))}
+        </nav>
+      </aside>
       <header className="topbar">
-        <span className="brand">تحلیل فروش</span>
-        {fresh && (
-          <span className="freshness">
-            داده تا {faDigits(fresh.latest_data_date)}
-            {fresh.last_import && ` · آخرین به‌روزرسانی ${new Date(fresh.last_import).toLocaleString("fa-IR", { dateStyle: "short", timeStyle: "short" })}`}
-          </span>
+        <span className="brand"><Icon name="bars" size={22} /> تحلیل فروش</span>
+        {fresh && !empty && (
+          <Link className="freshness" to="/quality" title={fresh.last_import ? `آخرین به‌روزرسانی: ${faMoment(fresh.last_import)}` : undefined}>
+            داده تا <b>{faDate(fresh.latest_data_date)}</b>
+          </Link>
         )}
         <span className="spacer" />
-        <button type="button" className="icon-btn" onClick={cycleTheme} title="تغییر پوسته">
-          {theme === "auto" ? "پوسته: خودکار" : theme === "light" ? "پوسته: روشن" : "پوسته: تیره"}
+        <SyncButton />
+        {me && <span className="who">{me.name}</span>}
+        <button type="button" className="icon-btn" onClick={cycleTheme} title={THEME[theme].label} aria-label={`${THEME[theme].label}. تغییر پوسته`}>
+          <Icon name={THEME[theme].icon} />
         </button>
-        {me?.can_admin && <a className="icon-btn" href="/admin/">پنل مدیریت</a>}
+        {me?.can_admin && <a className="icon-btn" href="/admin/" title="پنل مدیریت"><Icon name="settings" /> <span className="wide-only">پنل مدیریت</span></a>}
         {me && (
           <form method="post" action="/accounts/logout/">
             <input type="hidden" name="csrfmiddlewaretoken" value={csrfToken()} />
-            <button type="submit" className="icon-btn" title={me.name}>خروج</button>
+            <button type="submit" className="icon-btn" title="خروج"><Icon name="logout" /> <span className="wide-only">خروج</span></button>
           </form>
         )}
       </header>
-      <nav className="sidenav" aria-label="صفحه‌ها">
-        {NAV.map((item) => (
-          <NavLink key={item.to} to={{ pathname: item.to, search: carried }} end={item.end}>
-            {item.label}
-          </NavLink>
-        ))}
-      </nav>
-      <main className="main">
-        <Routes>
-          <Route path="/" element={<Overview />} />
-          <Route path="/targets" element={<Targets />} />
-          <Route path="/trend" element={<Trend />} />
-          <Route path="/explore" element={<Explore />} />
-          <Route path="/quality" element={<Quality />} />
-          <Route path="*" element={<div className="notice">این صفحه پیدا نشد.</div>} />
-        </Routes>
+      <main className="main" id="main" tabIndex={-1}>
+        {error && <ErrorBox message={error} />}
+        {empty ? <Welcome canAdmin={!!me?.can_admin} /> : (
+          <Routes>
+            <Route path="/" element={<Overview />} />
+            <Route path="/targets" element={<Targets />} />
+            <Route path="/why" element={<Drivers />} />
+            <Route path="/customers" element={<Customers />} />
+            <Route path="/customers/:code" element={<CustomerFile />} />
+            <Route path="/trend" element={<Trend />} />
+            <Route path="/explore" element={<Explore />} />
+            <Route path="/quality" element={<Quality />} />
+            <Route path="*" element={<div className="card welcome"><h1>این صفحه پیدا نشد</h1><Link className="btn primary" to="/">رفتن به خلاصه</Link></div>} />
+          </Routes>
+        )}
       </main>
     </div>
   );
