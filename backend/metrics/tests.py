@@ -56,6 +56,16 @@ class MetricTests(TestCase):
         self.assertEqual(services["net_ex_tax"], 300)
         self.assertEqual(everything["net_ex_tax"], 1700)
 
+    def test_a_service_invoice_with_the_number_of_a_goods_invoice_is_another_invoice(self):
+        run_import(DataFrameSource(frame(
+            sale(100, "1405/02/01", invoice_no="F1405-1"), sale(100, "1405/02/01", invoice_no="F1405-1"),
+            sale(100, "1405/02/09", invoice_no="F1405-1", product_code="S", level0="هزینه ها و خدمات"),
+        )))
+        period = query.resolve_period(self.params())
+        count = {kind: query.compute(["invoice_count"], query.lines(self.admin, self.params(kind=kind), period))["invoice_count"]
+                 for kind in ("product", "service", "all")}
+        self.assertEqual(count["all"], count["product"] + count["service"])
+
     def test_running_year_compares_with_same_period_last_year(self):
         period = query.resolve_period({"year": "1405"})
         self.assertEqual(period.end.strftime("%Y/%m/%d"), "1405/02/03")  # latest data date
