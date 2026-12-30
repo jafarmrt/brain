@@ -9,7 +9,7 @@ import { useApp } from "../context";
 import { columnValue, faDate, faDigits, faNumber, money, MONTHS, percent, pickMoneyScale, UNIT_LABEL } from "../format";
 import { useApi, useFilters } from "../hooks";
 import { downloadCsv } from "../lists";
-import { NoTargets, StatusLegend, StatusValue, TARGET_DIMS, TargetFilterBar, targetFilters, useMeasure } from "../targets";
+import { NoTargets, StatusLegend, StatusValue, TARGET_DIMS, TargetFilterBar, targetFilters, UnitsOnlyNote, useMeasure } from "../targets";
 
 type Month = TargetProgressResponse["months"][number];
 
@@ -113,6 +113,7 @@ export function TargetMonths({ switcher }: { switcher: ReactNode }) {
           <Card title={`هدف و فروش هر ماه: ${what}`} unit={unitText}>
             <Verdict data={d} text={text} />
             {note && <p className="muted small">{note}</p>}
+            <UnitsOnlyNote shown={d.units_only && !filters.target_unit} />
             <div className="legend" aria-hidden="true"><span><i className="sw-fill" />فروش</span><span><i className="sw-prev" />هدف</span></div>
             <Chart option={bars} height={280} ariaLabel={`هدف و فروش هر ماه سال ${year}؛ همین عددها در جدول پایین صفحه است`} />
           </Card>

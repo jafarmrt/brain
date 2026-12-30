@@ -7,7 +7,7 @@ import { dimensionLabel } from "../dimensions";
 import { columnValue, faDate, faDigits, MONTHS, percent, pickRowScale, UNIT_LABEL } from "../format";
 import { useApi, useFilters, useUrlOption } from "../hooks";
 import { downloadCsv, type Cell } from "../lists";
-import { BehindLine, NoTargets, StatusLegend, StatusValue, TARGET_DIMS, TargetFilterBar, targetFilters, useMeasure } from "../targets";
+import { BehindLine, NoTargets, StatusLegend, StatusValue, TARGET_DIMS, TargetFilterBar, targetFilters, UnitsOnlyNote, useMeasure } from "../targets";
 
 /** The monthly report: a month and the year up to it, against target and last year, on one page. */
 export function TargetReport({ switcher }: { switcher: ReactNode }) {
@@ -71,6 +71,7 @@ export function TargetReport({ switcher }: { switcher: ReactNode }) {
               </table>
             </div>
             <p className="muted small">«برنامه» سهمی از هدف سال است که تا این روز باید فروخته می‌شد. ستون‌های پارسال تا همین روز از سال قبل حساب شده‌اند.</p>
+            <UnitsOnlyNote shown={d.units_only && !filters.target_unit} />
           </>
         ))}
       </Card>

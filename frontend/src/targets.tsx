@@ -4,7 +4,7 @@ import { Segmented, STATUS_LABEL } from "./components/bits";
 import { PeriodPills, PillSelect } from "./components/FilterBar";
 import { useApp } from "./context";
 import { dimensionLabel } from "./dimensions";
-import { faNumber, money, percent, UNIT_LABEL, type MoneyScale } from "./format";
+import { faNumber, money, percent, pickMoneyScale, UNIT_LABEL, type MoneyScale } from "./format";
 import { useFilters, useUrlOption } from "./hooks";
 
 export type Measure = "amount" | "quantity";
@@ -44,6 +44,17 @@ export function derivedNote(result: TargetResult): string | null {
   if (!result.derived) return null;
   return result.derived_count ? `از جمع ${faNumber(result.derived_count)} هدف ریزتر` : "از جمع هدف‌های ریزتر";
 }
+
+/** Says how much was sold outside the target units, which the company's attainment leaves out. */
+export function outsideNote(result: TargetResult): string | null {
+  if (!result.outside_units) return null;
+  const scale = pickMoneyScale([result.outside_units]);
+  return `${money(result.outside_units, scale)} ${scale.label} فروش خارج از واحدهای هدف در این عدد نیست.`;
+}
+
+/** The same for the tables, which mix many scopes. */
+export const UnitsOnlyNote = ({ shown }: { shown?: boolean }) =>
+  shown ? <p className="muted small">فروشی که به هیچ واحد هدفی وصل نیست، در این صفحه حساب نشده است.</p> : null;
 
 /** Only these filters mean something for a target; others stay in the URL for the other pages. */
 export const targetFilters = (filters: Record<string, string>, extra: string[] = []) =>

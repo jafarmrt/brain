@@ -111,6 +111,39 @@ class AttainmentTests(TestCase):
         settings.save()
         self.assertEqual(evaluate(target, jalali.parse("1405/01/31"))["amount"]["actual"], 800)
 
+    def sell_outside_a_unit(self):
+        run_import(DataFrameSource(frame(
+            sale(500, "1405/01/10", agent="الف"),
+            sale(200, "1405/01/10", agent="الف", channel="تامین تولید", section="تامین تولید"),
+        )))
+
+    def test_sales_outside_the_target_units_do_not_count(self):
+        self.sell_outside_a_unit()
+        as_of = jalali.parse("1405/01/31")
+        company = Target.objects.create(year=1405, amount=1000)
+        agent = Target.objects.create(year=1405, agent=Agent.objects.get(name="الف"), amount=1000)
+        # Without any unit there is nothing to go by: everything counts.
+        result = evaluate(company, as_of)
+        self.assertEqual((result["amount"]["actual"], result["outside_units"]), (700, 0))
+
+        unit = TargetUnit.objects.create(name="پروژه")
+        TargetUnitRule.objects.create(unit=unit, channel="پروژه")
+        apply_all()
+        result = evaluate(company, as_of)
+        self.assertEqual((result["amount"]["actual"], result["outside_units"]), (500, 200))
+        result = evaluate(agent, as_of)
+        self.assertEqual((result["amount"]["actual"], result["outside_units"]), (500, None))
+        progress = board.progress(1405, as_of=as_of)
+        self.assertEqual((progress["total"]["actual"], progress["units_only"]), (500, True))
+
+        settings = SiteSettings.load()
+        settings.targets_only_in_units = False
+        settings.save()
+        result = evaluate(company, as_of)
+        self.assertEqual((result["amount"]["actual"], result["outside_units"]), (700, 0))
+        progress = board.progress(1405, as_of=as_of)
+        self.assertEqual((progress["total"]["actual"], progress["units_only"]), (700, False))
+
     def test_list_filters_by_dimension_and_sorts_behind_first(self):
         run_import(DataFrameSource(frame(sale(100, "1405/01/10", agent="الف"), sale(900, "1405/01/10", agent="ب"))))
         a, b = Agent.objects.get(name="الف"), Agent.objects.get(name="ب")

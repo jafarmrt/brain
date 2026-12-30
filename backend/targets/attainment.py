@@ -24,10 +24,35 @@ from .rollup import Rollup, scope_of
 MEASURE_FIELD = {"net_ex_tax": "net_ex_tax", "net": "net", "gross": "gross"}
 
 
-def scope_lines(target, user, settings):
+def counts_only_units(settings):
+    """Whether sales outside every target unit are left out of attainment.
+
+    The units carry the targets, so sales that belong to none of them (raw
+    materials, for example) would make the company look closer to its target
+    than its units are. Without any unit defined there is nothing to go by,
+    and all sales count.
+    """
+    if not settings.targets_only_in_units:
+        return False
+    if not hasattr(settings, "_has_units"):  # one settings object serves a whole request
+        settings._has_units = SalesOrg.objects.filter(target_unit__isnull=False).exists()
+    return settings._has_units
+
+
+def counted_lines(user, settings, *, outside_units=False):
+    """The sales that count towards targets; outside_units: those left out for having no target unit."""
     qs = scoped_lines(user)
     if not settings.targets_include_services:
         qs = qs.filter(product__kind="product")
+    if counts_only_units(settings):
+        qs = qs.filter(sales_org__target_unit__isnull=outside_units)
+    elif outside_units:
+        qs = qs.none()
+    return qs
+
+
+def scope_lines(target, user, settings):
+    qs = counted_lines(user, settings)
     if target.target_unit_id:
         qs = qs.filter(sales_org__target_unit_id=target.target_unit_id)
     if target.product_group_id:
@@ -215,6 +240,10 @@ def evaluate(target, as_of, user=None, settings=None, *, monthly_amounts=None, h
         "amount_vs_last_year_pct": change_pct(actual_amount, previous_amount),
         "quantity": _block(target.quantity, actual_qty, share, months_left, settings.pace_warning_pct),
         "quantity_unit": family,
+        # Only for the company: what its attainment leaves out, so the page can say so.
+        "outside_units": None if target.dimension_key() else _sum(
+            counted_lines(user, settings, outside_units=True)
+            .filter(date__range=(start.togregorian(), end.togregorian())), measure),
     }
 
 

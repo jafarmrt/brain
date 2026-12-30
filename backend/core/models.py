@@ -64,6 +64,11 @@ class SiteSettings(models.Model):
     targets_include_services = models.BooleanField(
         "خدمات در عملکرد هدف حساب شود", default=False,
     )
+    targets_only_in_units = models.BooleanField(
+        "فقط فروش واحدهای هدف در عملکرد هدف حساب شود", default=True,
+        help_text="فروشی که به هیچ واحد هدفی وصل نیست (مثلاً فروش مواد اولیه) در تحقق هدف شرکت، گروه کالا، "
+                  "شعبه و واسط حساب نمی‌شود. تا وقتی هیچ واحد هدفی تعریف نشده باشد، این گزینه اثری ندارد.",
+    )
     default_quantity_family = models.CharField(
         "خانواده واحد برای هدف مقداری بدون گروه کالا", max_length=10, default="area",
         choices=[
