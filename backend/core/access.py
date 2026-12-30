@@ -29,6 +29,9 @@ PAGES = [
     Page("customers", "مشتریان"),
     Page("trend", "روند فروش"),
     Page("explore", "تحلیل جزئیات"),
+    Page("rfm", "ارزش مشتریان (RFM)", default=False),
+    Page("receivables", "مطالبات", default=False),
+    Page("inventory", "موجودی", default=False),
     Page("quality", "کیفیت داده"),
 ]
 

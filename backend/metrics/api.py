@@ -23,7 +23,7 @@ from targets.attainment import attainment
 from targets.models import ProductGroup, Target, TargetUnit
 from warehouse.models import Agent, SalesOrg
 
-from . import customers, definitions, drivers, query, tables
+from . import customers, definitions, drivers, query, receivables, rfm, stock, tables
 
 
 KINDS = {"product", "service", "all"}
@@ -385,3 +385,27 @@ def invoice_lines_csv(request):
     response = StreamingHttpResponse(tables.export_csv(request.user, _params(request)), content_type="text/csv; charset=utf-8")
     response["Content-Disposition"] = 'attachment; filename="invoice-lines.csv"'
     return response
+
+
+@api_view(["GET"])
+@needs_page("rfm")
+def customer_rfm(request):
+    """Customers in segments by how recently, how often and how much they buy."""
+    params = _params(request)
+    return Response(_checked(rfm.overview, request.user, params, params.get("segment")))
+
+
+@api_view(["GET"])
+@needs_page("receivables")
+def receivables_overview(request):
+    """What customers owe on the latest day that was loaded."""
+    params = _params(request)
+    return Response(_checked(receivables.overview, request.user, params, params.get("side") or "debit"))
+
+
+@api_view(["GET"])
+@needs_page("inventory")
+def stock_overview(request):
+    """Stock on the latest day that was loaded, by how long it has not sold."""
+    params = _params(request)
+    return Response(_checked(stock.overview, request.user, params, params.get("status")))

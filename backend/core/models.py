@@ -99,6 +99,31 @@ class SiteSettings(models.Model):
         help_text="مشتری‌ای که این تعداد روز خرید نکرده، از دست رفته حساب می‌شود.",
     )
 
+    rfm_method = models.CharField(
+        "روش امتیاز RFM", max_length=10, default="standard",
+        choices=[
+            ("standard", "استاندارد: تعداد فاکتور و جمع خرید"),
+            ("report", "مثل گزارش Power BI: تعداد قلم و میانگین قیمت واحد"),
+        ],
+        help_text="روش Power BI همه سال‌ها را حساب می‌کند و در آن امتیاز پولی «خالص ریالی ÷ مقدار» است، نه جمع خرید مشتری.",
+    )
+    rfm_years = models.PositiveSmallIntegerField(
+        "سال‌های پایه RFM", default=3, validators=[MinValueValidator(1)],
+        help_text="در روش استاندارد فقط خریدهای این چند سال اخیر امتیاز می‌گیرند.",
+    )
+    receivable_old_days = models.PositiveSmallIntegerField(
+        "مرز طلب قدیمی (روز)", default=90, validators=[MinValueValidator(1)],
+        help_text="طلبی که عمر تخمینی‌اش از این بیشتر است «قدیمی» نشان داده می‌شود.",
+    )
+    stock_stale_days = models.PositiveSmallIntegerField(
+        "مرز کالای کم‌گردش (روز بدون فروش)", default=90, validators=[MinValueValidator(1)],
+        help_text="کالایی که در این چند روز فروش نداشته، کم‌گردش است؛ مگر اینکه در همین مدت به انبار رسیده باشد.",
+    )
+    stock_dead_days = models.PositiveSmallIntegerField(
+        "مرز کالای راکد (روز بدون فروش)", default=365, validators=[MinValueValidator(1)],
+        help_text="کالایی که این تعداد روز فروش نداشته، راکد است.",
+    )
+
     class Meta:
         verbose_name = "تنظیمات"
         verbose_name_plural = "تنظیمات"

@@ -62,7 +62,7 @@ async function read<T>(response: Response): Promise<T> {
 // ---------- Response types ----------
 
 /** The pages an administrator opens per person (core/access.py). */
-export type PageKey = "overview" | "targets" | "why" | "customers" | "trend" | "explore" | "quality";
+export type PageKey = "overview" | "targets" | "why" | "customers" | "trend" | "explore" | "rfm" | "receivables" | "inventory" | "quality";
 
 export interface Me {
   username: string; name: string; can_admin: boolean;
@@ -156,6 +156,52 @@ export interface CustomerProfile {
   as_of: string; first: string; last: string; days_since: number; interval_days: number | null; year_amount: number;
   rules: CustomerRules; metrics: string[]; total: Record<string, number | null>;
   years: { year: number; values: Record<string, number | null> }[];
+}
+
+export interface RfmRow {
+  code: string; name: string; city: string; agent: string | null; segment: string; score: string;
+  last: string; days_since: number; frequency: number; monetary: number | null; amount: number;
+}
+
+export interface RfmResponse {
+  as_of: string; from: string | null; method: "standard" | "report"; years: number;
+  /** Recency, frequency and monetary value, in that order. */
+  measures: Term[]; limits: { recency: string[]; frequency: number[]; monetary: number[] };
+  scored: number; customers: number; amount: number; watch: { count: number; amount: number; segments: string[] };
+  segments: (Term & { action: string; count: number; amount: number; count_pct: number | null; amount_pct: number | null })[];
+  segment: string | null; count: number; rows: RfmRow[];
+}
+
+export interface DebtRow {
+  code: string; name: string; agent: string | null; balance: number; share_pct: number; running_pct: number; known: boolean;
+  /** Estimated from the invoices; `unexplained` when the balance is more than all of them. */
+  oldest_days: number | null; unexplained: boolean; old_amount: number;
+  last: string | null; days_since: number | null; year_amount: number;
+}
+
+/** `as_of` is null until the first file is loaded; then nothing else is there. */
+export interface ReceivablesResponse {
+  as_of: string | null; side: "debit" | "credit"; limited: boolean; old_days: number;
+  owed: number; credit: number; net: number; old_amount: number; old_pct: number | null; collection_days: number | null;
+  debtors: number; creditors: number; ages: (Term & { amount: number; count: number })[];
+  agents: { agent: string | null; label: string; count: number; owed: number; old: number; credit: number }[];
+  agent_options: string[]; count: number; rows: DebtRow[];
+}
+
+export interface StockRow {
+  code: string; name: string; spec: string; group: string; brand: string; status: string; qty: number; uom: string;
+  qty_before: number | null; value: number | null; last_sale: string | null; last_in: string | null; days_since_sale: number | null;
+}
+
+/** `as_of` is null until the first file is loaded, or for someone who may not see stock (`limited`). */
+export interface StockResponse {
+  as_of: string | null; limited: boolean;
+  /** False when the file holds only products that have not sold lately. */
+  whole: boolean; status: string | null; rules: { stale_days: number; dead_days: number };
+  value: number; products: number; empty: number; without_value: number; idle: { count: number; value: number; pct: number | null };
+  statuses: (Term & { count: number; value: number })[]; by: string;
+  groups: { label: string; filter: Record<string, string> | null; count: number; value: number; idle_value: number }[];
+  count: number; rows: StockRow[];
 }
 
 export interface MatrixResponse {

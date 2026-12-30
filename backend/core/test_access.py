@@ -119,6 +119,7 @@ class PageTests(AccessFixture, TestCase):
         "drivers/": {"why"}, "movers/": {"why"}, "customers/": {"customers"}, "customers/A/": {"customers"},
         "targets/progress/": {"targets"}, "targets/grid/": {"targets"}, "targets/report/": {"targets"},
         "targets/attainment/": {"targets"}, "data-quality/": {"quality"},
+        "rfm/": {"rfm"}, "receivables/": {"receivables"}, "stock/": {"inventory"},
     }
     OPEN = {"me/", "metrics/", "filters/"}
 

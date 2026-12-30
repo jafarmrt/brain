@@ -10,7 +10,7 @@ from django.db.models.functions import Cast, Coalesce
 
 from core.models import AccessScope, SiteSettings, UnitOfMeasure
 
-from .models import Agent, Customer, Product, SalesLine, SalesOrg
+from .models import Agent, Customer, Product, Receivable, SalesLine, SalesOrg, StockItem
 
 
 def reclassify_services():
@@ -88,22 +88,36 @@ def apply_alias(alias):
     old, new = alias.raw_value, alias.canonical_value
     if not old or not new or old == new:
         return 0
-    if alias.field == "agent":
+    return _apply_to_snapshots(alias.field, old, new) + _apply_to_sales(alias.field, old, new)
+
+
+def _apply_to_snapshots(field, old, new):
+    """Receivables and stock hold names as text, so they are renamed in place."""
+    places = {
+        "customer_name": [(Receivable, "name")], "agent": [(Receivable, "agent")],
+        "product_name": [(StockItem, "name")], "uom": [(StockItem, "uom")],
+        "level": [(StockItem, f"level{i}") for i in range(5)],
+    }.get(field, [])
+    return sum(model.objects.filter(**{name: old}).update(**{name: new}) for model, name in places)
+
+
+def _apply_to_sales(field, old, new):
+    if field == "agent":
         return _merge_agent(old, new)
-    if alias.field in ("org", "channel", "section"):
-        return _merge_sales_org(alias.field, old, new)
-    if alias.field == "uom":
+    if field in ("org", "channel", "section"):
+        return _merge_sales_org(field, old, new)
+    if field == "uom":
         return _merge_unit(old, new)
-    if alias.field == "customer_name":
+    if field == "customer_name":
         return Customer.objects.filter(name=old).update(name=new)
-    if alias.field == "product_name":
+    if field == "product_name":
         return Product.objects.filter(name=old).update(name=new)
-    if alias.field == "level":
+    if field == "level":
         changed = sum(Product.objects.filter(**{f"level{i}": old}).update(**{f"level{i}": new}) for i in range(6))
         reclassify_services()
         return changed
-    changed = SalesLine.objects.filter(**{alias.field: old}).update(**{alias.field: new})
-    if alias.field == "city":
+    changed = SalesLine.objects.filter(**{field: old}).update(**{field: new})
+    if field == "city":
         changed += Customer.objects.filter(city=old).update(city=new)
     return changed
 

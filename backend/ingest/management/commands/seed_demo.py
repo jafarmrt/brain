@@ -4,15 +4,19 @@ For development and demos only. On the company server, target units,
 product groups and targets are entered in the admin panel.
 """
 
-from django.core.management.base import BaseCommand, CommandError
-from django.db.models import F, Q, Sum
+import datetime
+import random
 
+from django.core.management.base import BaseCommand, CommandError
+from django.db.models import F, Max, Q, Sum
+
+from core import jalali
 from ingest.pipeline import run_import
 from ingest.sources import DataFrameSource
 from ingest.synthetic import generate
 from targets.mapping import apply_all
 from targets.models import ProductGroup, ProductGroupRule, Target, TargetUnit, TargetUnitRule
-from warehouse.models import Agent, SalesLine
+from warehouse.models import Agent, Customer, Product, Receivable, SalesLine, StockItem
 
 UNITS = [
     ("اداری", [("تهران", "پروژه", "اداری تجاری")]),
@@ -64,6 +68,39 @@ class Command(BaseCommand):
         for back, factor in ((2, 0.9), (1, 1.08), (0, 1.0)):
             self.create_targets(year - back, growth * factor, detailed=back == 0)
         self.stdout.write(f"{Target.objects.count()} demo targets for {year - 2} to {year}.")
+        self.create_receivables_and_stock(jalali.parse(end).togregorian())
+
+    def create_receivables_and_stock(self, as_of, seed=11):
+        """Invented balances and stock that fit the synthetic sales."""
+        rng = random.Random(seed)
+        recent = as_of - datetime.timedelta(days=500)
+        bought = Customer.objects.filter(lines__date__gte=recent).annotate(a=Sum("lines__net")).order_by("code")
+        balances = []
+        for customer in bought:
+            chance = rng.random()
+            if chance < 0.4:
+                share = rng.uniform(0.02, 0.6) if chance < 0.3 else -rng.uniform(0.02, 0.2)
+                balances.append(Receivable(as_of=as_of, code=customer.code, name=customer.name,
+                                           agent=customer.last_agent, balance=int(max(customer.a, 0) * share)))
+        Receivable.objects.bulk_create(balances)
+        items = []
+        products = Product.objects.filter(kind="product").select_related("uom").annotate(
+            last=Max("lines__date", filter=Q(lines__is_return=False)), price=Max("lines__unit_price")).order_by("code")
+        for product in products:
+            base = {"as_of": as_of, "uom": product.uom.name, **{f"level{i}": getattr(product, f"level{i}") for i in range(5)}}
+            # A few colours of each product that sell slowly or not at all, beside the one that sells.
+            for n in range(5):
+                qty = round(rng.uniform(5, 900 if n == 0 else 150), 1)
+                age = rng.choice([40, 130, 250, 420, 800, 1500])
+                last_sale = product.last if n == 0 else None if n == 1 else as_of - datetime.timedelta(days=age)
+                items.append(StockItem(
+                    **base, code=product.code if n == 0 else f"{product.code}-{n}",
+                    name=product.name if n == 0 else f"{product.name} رنگ {n}", qty=qty, qty_before=round(qty * rng.uniform(1, 1.3), 1),
+                    value=int(qty * product.price * 0.6), last_sale=last_sale,
+                    last_in=as_of - datetime.timedelta(days=age + rng.randint(-30, 200)),
+                ))
+        StockItem.objects.bulk_create(items)
+        self.stdout.write(f"{len(balances)} demo balances and {len(items)} products in stock.")
 
     def create_targets(self, year, growth, detailed):
         """Company, units and product groups; in `detailed` years also agents and unit × agent × product group."""

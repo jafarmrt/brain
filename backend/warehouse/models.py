@@ -130,3 +130,55 @@ class SalesLine(models.Model):
 
     def __str__(self):
         return self.line_id
+
+
+class Receivable(models.Model):
+    """What one customer owes on one day; negative when the company owes them (prepayments)."""
+
+    as_of = models.DateField("مانده در تاریخ")
+    code = models.CharField("کد تفصیلی", max_length=60)
+    name = models.CharField("طرف مقابل", max_length=300)
+    agent = models.CharField("واسط فروش", max_length=150, blank=True)
+    balance = models.BigIntegerField("مانده (ریال)")
+
+    class Meta:
+        verbose_name = "مانده مطالبات"
+        verbose_name_plural = "مانده مطالبات"
+        unique_together = [("as_of", "code")]
+        ordering = ["-as_of", "-balance"]
+
+    def __str__(self):
+        return self.name
+
+
+class StockItem(models.Model):
+    """What is in the warehouse of one product on one day.
+
+    Stands on its own instead of pointing to Product: goods that were never
+    sold are in no invoice, and they are the ones this is about.
+    """
+
+    as_of = models.DateField("موجودی در تاریخ")
+    code = models.CharField("کد کالا", max_length=60)
+    name = models.CharField("نام کالا", max_length=300)
+    spec = models.CharField("مشخصات فنی", max_length=300, blank=True)
+    uom = models.CharField("واحد سنجش", max_length=100, blank=True)
+    level0 = models.CharField("سطح صفر", max_length=150, blank=True)
+    level1 = models.CharField("سطح یک", max_length=150, blank=True)
+    level2 = models.CharField("سطح دو", max_length=150, blank=True)
+    level3 = models.CharField("سطح سه", max_length=150, blank=True)
+    level4 = models.CharField("سطح چهار", max_length=150, blank=True)
+    qty = models.DecimalField("موجودی", max_digits=18, decimal_places=4)
+    qty_before = models.DecimalField("موجودی سه ماه قبل", max_digits=18, decimal_places=4, null=True, blank=True)
+    value = models.BigIntegerField("مبلغ موجودی (ریال)", null=True, blank=True)
+    last_in = models.DateField("آخرین ورود", null=True, blank=True)
+    last_sale = models.DateField("آخرین فروش", null=True, blank=True)
+
+    class Meta:
+        verbose_name = "موجودی کالا"
+        verbose_name_plural = "موجودی کالا"
+        unique_together = [("as_of", "code")]
+        ordering = ["-as_of", "-value"]
+
+    def __str__(self):
+        return self.name

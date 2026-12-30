@@ -11,7 +11,8 @@ Brain: sales analytics and decision support for a company whose ERP is Rahkaran.
 ## Architecture rules
 
 - **One source contract.** Every source (Excel now, Rahkaran SQL view later) returns the columns in `ingest/contract.py`; nothing downstream knows the source. A new column needs a line in the contract and in `docs/data-contract.md`.
-- **One definition per KPI.** Metrics live only in `metrics/definitions.py` (label, description shown to users, formula). Views and the front end never compute a KPI themselves. Analyses that are not one number (causes of a change, customer status) are calculated in `metrics/drivers.py` and `metrics/customers.py`, with their labels and explanations also in `definitions.py`.
+- **One definition per KPI.** Metrics live only in `metrics/definitions.py` (label, description shown to users, formula). Views and the front end never compute a KPI themselves. Analyses that are not one number (causes of a change, customer status, RFM, receivables, stock) are calculated in `metrics/drivers.py`, `customers.py`, `rfm.py`, `receivables.py` and `stock.py`, with their labels and explanations also in `definitions.py`.
+- **Balances and stock are one day's state**, not documents: a file replaces the same day's rows (`ingest/snapshots.py`). They have no branch, so limited people see only what is wholly theirs (receivables) or nothing (stock).
 - **Normalise at the door.** All text goes through `core.normalize` (Arabic ي/ك, digits, spacing) and the admin `ValueAlias` table during import.
 - **Only three sales-structure columns are stored**: organisation (branch) → channel → section. «گروه فروش», «حوزه فروش» and «حوزه فروش اصلی» are derived; see `docs/data-contract.md`.
 - **Quantities are added up only within one unit family** (`core.UnitOfMeasure.family`); `qty_base` is in the family's base unit.
