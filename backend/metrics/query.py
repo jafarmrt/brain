@@ -141,7 +141,7 @@ def resolve_period(params, latest=None):
     return Period(start, end)
 
 
-def _values(raw):
+def values_of(raw):
     if raw is None or raw == "":
         return []
     if isinstance(raw, (list, tuple)):
@@ -160,7 +160,7 @@ def apply_filters(qs, params):
     if kind in ("product", "service"):
         qs = qs.filter(product__kind=kind)
     for key, lookup in FILTER_FIELDS.items():
-        values = _values(params.get(key))
+        values = values_of(params.get(key))
         if values:
             qs = qs.filter(**{f"{lookup}__in": values})
     if params.get("active") in ("1", "0", "true", "false"):

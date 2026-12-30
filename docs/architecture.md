@@ -107,6 +107,9 @@
 | `GET /api/movers/?by=…&limit=…` | بیشترین کاهش‌ها و افزایش‌های ریالی |
 | `GET /api/customers/?status=overdue\|lost\|new\|active` | وضعیت مشتریان نسبت به ریتم خودشان |
 | `GET /api/customers/<کد>/` | پرونده یک مشتری |
+| `GET /api/rfm/?segment=` | بخش‌های RFM با تعداد و سهم خرید، و مشتری‌های یک بخش |
+| `GET /api/receivables/?side=debit\|credit&agent=` | طلب، بستانکاری، عمر تخمینی طلب، به تفکیک مشتری و واسط |
+| `GET /api/stock/?status=&level0=…` | موجودی به تفکیک وضعیت و گروه کالا، و فهرست کالاها |
 | `GET /api/lines/?page=&invoice=` و `GET /api/lines.csv` | ریز فاکتورها و خروجی کامل آن |
 | `GET /api/targets/attainment/?year=&month=&dims=&as_of=` | تحقق اهداف؛ `dims=target_unit` یا `product_group` یا `agent` یا `org` یا ترکیبی از آن‌ها؛ `dims=company` برای کل شرکت |
 | `GET /api/targets/progress/?year=&measure=amount\|quantity` | هدف و فروش یک بخش در هر ماه، جمع از اول سال، و کنار سال‌های قبل |

@@ -191,6 +191,89 @@ CHANGE_EFFECTS = [
          "کالاهایی که در یکی از دو دوره برگشتی‌شان از فروششان بیشتر بوده یا مقدار ندارند، پس قیمتشان قابل محاسبه نیست."),
 ]
 
+@dataclass(frozen=True)
+class Segment(Term):
+    """A group of customers with the same RFM pattern, and what to do about them."""
+
+    action: str
+    scores: tuple  # recency, frequency, monetary; e.g. "555"
+    watch: bool = False  # worth a call before they are gone
+
+    def as_dict(self):
+        return {**super().as_dict(), "action": self.action}
+
+
+# The widely used RFM segment table (all 125 scores), best customers first.
+# The company's report uses the same table.
+RFM_SEGMENTS = [
+    Segment("champion", "قهرمان", "تازه، زیاد و پرمبلغ خرید می‌کند.", "رابطه را نگه دارید؛ کالای تازه را اول به او نشان دهید.",
+            tuple("555 554 544 545 454 455 445".split())),
+    Segment("loyal", "مشتری وفادار", "مرتب و پرمبلغ خرید می‌کند.", "کالای مکمل و گران‌تر پیشنهاد دهید.",
+            tuple("543 444 435 355 354 345 344 335".split())),
+    Segment("potential", "وفادار بالقوه", "به‌تازگی و بیش از یک بار خرید کرده است.", "با پیگیری منظم به خرید بعدی برسانید.",
+            tuple("553 551 552 541 542 533 532 531 452 451 442 441 431 453 433 432 423 353 352 351 342 341 333 323".split())),
+    Segment("new", "مشتری جدید", "به‌تازگی خرید کرده، ولی کم و کم‌مبلغ.", "تجربه خرید اول را پیگیری کنید.",
+            tuple("512 511 422 421 412 411 311".split())),
+    Segment("promising", "امیدوار کننده", "به‌تازگی خرید کرده، ولی هنوز کم‌تعداد.", "نیاز بعدی را بپرسید؛ بعضی خرید بزرگی داشته‌اند.",
+            tuple("525 524 523 522 521 515 514 513 425 424 413 414 415 315 314 313".split())),
+    Segment("attention", "نیاز به توجه", "بالاتر از متوسط خرید می‌کرد و کم‌کم دیر شده است.", "پیش از سرد شدن، پیشنهاد مشخصی بدهید.",
+            tuple("535 534 443 434 343 334 325 324".split())),
+    Segment("sleepy", "خواب آلود", "خرید کم داشته و مدتی است خبری نیست.", "یک یادآوری کم‌هزینه کافی است.",
+            tuple("331 321 312 221 213".split())),
+    Segment("at_risk", "در خطر", "زیاد یا پرمبلغ خرید می‌کرد، ولی مدتی است برنگشته است.", "تماس شخصی بگیرید و علت را بپرسید.",
+            tuple("255 254 245 244 253 252 243 242 235 234 225 224 153 152 145 143 142 135 134 133 125 124".split()), watch=True),
+    Segment("cant_lose", "از دست ندهید", "خریدهای پرمبلغی داشته و مدت‌هاست خرید نکرده است.", "مدیر فروش خودش تماس بگیرد.",
+            tuple("155 154 144 214 215 115 114 113".split()), watch=True),
+    Segment("hibernating", "خواب زمستانی", "خریدش کم و قدیمی است.", "فقط در پیشنهادهای عمومی بیاورید.",
+            tuple("332 322 231 241 251 233 232 223 222 132 123 122 212 211".split())),
+    Segment("lost", "از دست رفته", "خیلی وقت است خرید نکرده و کم خرید می‌کرد.", "وقت پیگیری شخصی نگذارید.",
+            tuple("111 112 121 131 141 151".split())),
+]
+
+RFM_MEASURES = {
+    "standard": [
+        Term("recency", "تازگی", "تاریخ آخرین خرید."),
+        Term("frequency", "تعداد فاکتور", "تعداد فاکتورهای فروش (بدون برگشتی)."),
+        Term("monetary", "جمع خرید", "خالص بدون مالیات، منهای برگشتی‌ها."),
+    ],
+    "report": [
+        Term("recency", "تازگی", "تاریخ آخرین سند، برگشتی هم حساب است."),
+        Term("frequency", "تعداد قلم", "تعداد همه قلم‌های فاکتور، همراه با خدمات و برگشتی."),
+        Term("monetary", "میانگین قیمت واحد", "خالص ریالی ÷ مقدار، با هر واحد سنجشی."),
+    ],
+}
+
+
+@dataclass(frozen=True)
+class AgeBucket(Term):
+    days: int | None = None  # up to this age; None: no upper limit
+
+
+# The age of a receivable is estimated (metrics/receivables.py).
+RECEIVABLE_AGES = [
+    AgeBucket("d30", "تا ۳۰ روز", "", 30),
+    AgeBucket("d90", "۳۱ تا ۹۰ روز", "", 90),
+    AgeBucket("d180", "۹۱ تا ۱۸۰ روز", "", 180),
+    AgeBucket("d365", "۱۸۱ تا ۳۶۵ روز", "", 365),
+    AgeBucket("older", "بیش از یک سال", ""),
+]
+UNKNOWN_AGE = AgeBucket("unknown", "نامشخص", "طلبی که از جمع فاکتورهای موجود این مشتری بیشتر است.")
+
+
+@dataclass(frozen=True)
+class StockStatus(Term):
+    idle: bool = False  # money that is not working
+
+
+# Where a product in stock stands. The limits are settings (SiteSettings, «مطالبات و موجودی»).
+STOCK_STATUSES = [
+    StockStatus("never", "بدون سابقه فروش", "هیچ تاریخ فروشی ندارد و تازه هم به انبار نرسیده است.", idle=True),
+    StockStatus("dead", "راکد", "مدت زیادی است فروش نداشته است.", idle=True),
+    StockStatus("slow", "کم‌گردش", "مدتی است فروش نداشته، ولی هنوز راکد نیست."),
+    StockStatus("arrived", "تازه رسیده", "به‌تازگی به انبار رسیده و هنوز در این مدت فروش نداشته است."),
+    StockStatus("moving", "در گردش", "به‌تازگی فروش داشته است."),
+]
+
 # Where a customer stands. The limits are settings (SiteSettings, «مشتری»).
 CUSTOMER_STATUSES = [
     Term("overdue", "دیرکرده", "بیش از حد معمولِ خودش خرید نکرده است؛ هنوز از دست نرفته و جای پیگیری دارد."),

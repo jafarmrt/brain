@@ -56,6 +56,32 @@ SALES_COLUMNS = [
     Column("نام نصاب", "installer", "text", required=False),
 ]
 
+# Balances and stock are the state on one day, not documents: each file
+# replaces the one of the same day (ingest/snapshots.py).
+RECEIVABLE_COLUMNS = [
+    Column("تفصیل طرف مقابل", "code", "code", description="همان «کد تفصیلی» در فروش"),
+    Column("عنوان طرف مقابل", "name", "text"),
+    Column("مانده مطالبات", "balance", "number", description="بدهکار مثبت، بستانکار منفی"),
+    Column("واسط فروش", "agent", "text", required=False),
+]
+STOCK_COLUMNS = [
+    Column("کد کالا", "code", "code"),
+    Column("نام کالا", "name", "text"),
+    Column("مشخصات فنی", "spec", "text", required=False),
+    Column("واحد سنجش", "uom", "text"),
+    Column("موجودی روز", "qty", "number"),
+    Column("موجودی سه ماه قبل", "qty_before", "number", required=False),
+    Column("مبلغ موجودی روز", "value", "number", required=False),
+    Column("تاریخ آخرین ورودی", "last_in", "date", required=False),
+    Column("تاریخ آخرین فروش", "last_sale", "date", required=False,
+           description="بدون فروشی که بعداً برگشته است"),
+    Column("سطح صفر کالا", "level0", "text", required=False),
+    Column("سطح یک کالا", "level1", "text", required=False),
+    Column("سطح دو کالا", "level2", "text", required=False),
+    Column("سطح سه کالا", "level3", "text", required=False),
+    Column("سطح چهار کالا", "level4", "text", required=False),
+]
+
 REQUIRED_SOURCES = [c.source for c in SALES_COLUMNS if c.required]
 BY_SOURCE = {c.source: c for c in SALES_COLUMNS}
 

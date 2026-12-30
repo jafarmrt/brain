@@ -11,20 +11,27 @@ import { CustomerFile } from "./pages/CustomerFile";
 import { Customers } from "./pages/Customers";
 import { Drivers } from "./pages/Drivers";
 import { Explore } from "./pages/Explore";
+import { Inventory } from "./pages/Inventory";
 import { Overview } from "./pages/Overview";
 import { Quality } from "./pages/Quality";
+import { Receivables } from "./pages/Receivables";
+import { Rfm } from "./pages/Rfm";
 import { Targets } from "./pages/Targets";
 import { Trend } from "./pages/Trend";
 import { SyncButton } from "./sync";
 
-// On a phone the last page is reached from the data date in the top bar, so the bottom bar keeps room for thumbs.
+// The bottom bar of a phone has room for six; with more pages than that, `wide` ones move under «بیشتر».
+const PHONE_ROOM = 6;
 const NAV: { page: PageKey; to: string; label: string; short: string; icon: IconName; end?: boolean; wide?: boolean }[] = [
   { page: "overview", to: "/", label: "خلاصه", short: "خلاصه", icon: "home", end: true },
   { page: "targets", to: "/targets", label: "هدف و عملکرد", short: "هدف", icon: "target" },
   { page: "why", to: "/why", label: "علت تغییر فروش", short: "علت", icon: "reason" },
   { page: "customers", to: "/customers", label: "مشتریان", short: "مشتری", icon: "people" },
+  { page: "rfm", to: "/rfm", label: "ارزش مشتریان", short: "ارزش", icon: "value", wide: true },
+  { page: "receivables", to: "/receivables", label: "مطالبات", short: "مطالبات", icon: "wallet", wide: true },
+  { page: "inventory", to: "/inventory", label: "موجودی", short: "موجودی", icon: "box", wide: true },
   { page: "trend", to: "/trend", label: "روند فروش", short: "روند", icon: "trend" },
-  { page: "explore", to: "/explore", label: "تحلیل جزئیات", short: "جزئیات", icon: "explore" },
+  { page: "explore", to: "/explore", label: "تحلیل جزئیات", short: "جزئیات", icon: "explore", wide: true },
   { page: "quality", to: "/quality", label: "کیفیت داده", short: "داده", icon: "quality", wide: true },
 ];
 
@@ -98,12 +105,15 @@ export function App() {
   const fresh = options?.freshness;
   const updated = fresh?.last_import ? `آخرین به‌روزرسانی: ${faMoment(fresh.last_import)}` : undefined;
   const nav = NAV.filter((item) => can(item.page));
+  const more = nav.length > PHONE_ROOM ? nav.filter((item) => item.wide) : [];
+  const [moreOpen, setMoreOpen] = useState(false);
   const guard = (page: PageKey, element: ReactNode) => (can(page) ? element : <Closed first={nav[0]?.to} />);
   const empty = !!options && options.years.length === 0 && pathname !== "/quality";
 
   useEffect(() => {
     // Braces matter: newer browsers return a promise from scrollTo, and React would call it as a clean-up.
     window.scrollTo(0, 0);
+    setMoreOpen(false);
   }, [pathname]);
 
   return (
@@ -113,13 +123,23 @@ export function App() {
         <span className="brand"><Icon name="bars" size={22} /> تحلیل فروش</span>
         <nav className="sidenav" aria-label="صفحه‌ها">
           {nav.map((item) => (
-            <NavLink key={item.to} to={{ pathname: item.to, search: carried }} end={item.end} className={item.wide ? "not-phone" : undefined}>
+            <NavLink key={item.to} to={{ pathname: item.to, search: carried }} end={item.end} className={more.includes(item) ? "not-phone" : undefined}>
               <Icon name={item.icon} />
               <span className="long">{item.label}</span>
               <span className="short">{item.short}</span>
             </NavLink>
           ))}
+          {more.length > 0 && (
+            <button type="button" className={`phone-more${more.some((i) => pathname.startsWith(i.to)) ? " active" : ""}`} aria-expanded={moreOpen} onClick={() => setMoreOpen(!moreOpen)}>
+              <Icon name="more" /><span className="short">بیشتر</span>
+            </button>
+          )}
         </nav>
+        {moreOpen && (
+          <nav className="more-pages" aria-label="صفحه‌های دیگر">
+            {more.map((item) => <NavLink key={item.to} to={{ pathname: item.to, search: carried }}><Icon name={item.icon} /> {item.label}</NavLink>)}
+          </nav>
+        )}
       </aside>
       <header className="topbar">
         <span className="brand"><Icon name="bars" size={22} /> تحلیل فروش</span>
@@ -151,6 +171,9 @@ export function App() {
             <Route path="/why" element={guard("why", <Drivers />)} />
             <Route path="/customers" element={guard("customers", <Customers />)} />
             <Route path="/customers/:code" element={guard("customers", <CustomerFile />)} />
+            <Route path="/rfm" element={guard("rfm", <Rfm />)} />
+            <Route path="/receivables" element={guard("receivables", <Receivables />)} />
+            <Route path="/inventory" element={guard("inventory", <Inventory />)} />
             <Route path="/trend" element={guard("trend", <Trend />)} />
             <Route path="/explore" element={guard("explore", <Explore />)} />
             <Route path="/quality" element={guard("quality", <Quality />)} />
