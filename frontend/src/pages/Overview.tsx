@@ -14,7 +14,7 @@ import { filterValueLabel, rememberLabel } from "../dimensions";
 import { faDigits, faNumber, faRange, money, MONTHS, percent, pickMoneyScale, type MoneyScale } from "../format";
 import { useApi, useFilters, useUrlOption } from "../hooks";
 import { explainChange } from "../reasons";
-import { amountText, derivedNote, detailSearch, TARGET_DIMS, type TargetDim } from "../targets";
+import { amountText, derivedNote, detailSearch, outsideNote, TARGET_DIMS, type TargetDim } from "../targets";
 
 const KPI_METRICS = ["net_ex_tax", "qty_area", "invoice_count", "customer_count", "discount_pct", "return_ratio"];
 const SPLITS = [
@@ -60,6 +60,7 @@ function Headline({ result, scopeName, period }: { result: TargetResult; scopeNa
   const block = result.amount!;
   const scale = pickMoneyScale([block.target]);
   const note = derivedNote(result);
+  const outside = outsideNote(result);
   const ended = result.days_left === 0;
   const { search } = window.location;
   return (
@@ -85,6 +86,7 @@ function Headline({ result, scopeName, period }: { result: TargetResult; scopeNa
           <div className="fact"><span>لازم در هر ماه باقی‌مانده</span><b>{amountText(block.required_per_month, "amount", scale, "")}</b></div>
         )}
       </div>
+      {outside && <p className="muted small">{outside}</p>}
     </Card>
   );
 }

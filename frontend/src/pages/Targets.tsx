@@ -9,7 +9,7 @@ import { Icon } from "../components/Icon";
 import { useApp } from "../context";
 import { faDate, faDigits, faNumber, money, MONTHS, percent, pickMoneyScale, UNIT_LABEL, type MoneyScale } from "../format";
 import { useApi, useFilters, useUrlOption } from "../hooks";
-import { amountText, blockOf, derivedNote, detailSearch, NoTargets, useMeasure, type Measure, type TargetDim } from "../targets";
+import { amountText, blockOf, derivedNote, detailSearch, NoTargets, outsideNote, useMeasure, type Measure, type TargetDim } from "../targets";
 import { TargetGrid } from "./TargetGrid";
 import { TargetMonths } from "./TargetMonths";
 import { TargetReport } from "./TargetReport";
@@ -34,6 +34,7 @@ function Hero({ result, measure, scale }: { result: TargetResult; measure: Measu
   if (!block) return <Empty><NoTargets what={`هدف ${measure === "amount" ? "مبلغی" : "مقداری"} کل شرکت`} /></Empty>;
   const text = (v: number | null) => amountText(v, measure, scale, result.quantity_unit);
   const note = derivedNote(result);
+  const outside = measure === "amount" ? outsideNote(result) : null;
   const ended = result.days_left === 0;
   return (
     <Card className="hero">
@@ -53,6 +54,7 @@ function Hero({ result, measure, scale }: { result: TargetResult; measure: Measu
           {block.required_per_month !== null && result.month === null && !ended && <div className="fact"><span>لازم در هر ماه باقی‌مانده</span><b>{text(block.required_per_month)}</b></div>}
         </div>
         {!ended && <p className="muted small">«باید تا امروز» {BASIS[result.pace_basis]} حساب شده است.</p>}
+        {outside && <p className="muted small">{outside}</p>}
       </div>
     </Card>
   );

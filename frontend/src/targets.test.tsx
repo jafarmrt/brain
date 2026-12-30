@@ -1,8 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import type { TargetCell } from "./api";
-import { BehindLine, StatusValue, targetFilters } from "./targets";
+import type { TargetCell, TargetResult } from "./api";
+import { BehindLine, outsideNote, StatusValue, targetFilters } from "./targets";
 
 const cell = (actual: number, expected: number, status: TargetCell["status"]): TargetCell => ({
   target: 100, actual, attainment_pct: actual, expected_to_date: expected, pace_pct: (actual / expected) * 100, status, started: true,
@@ -28,6 +28,12 @@ describe("target tables", () => {
       { label: "متری", unit: "length", cell: cell(500, 900, "behind") }, { label: "مترمربعی", unit: "area", cell: cell(1, 5, "behind") },
     ]} />);
     expect(line.indexOf("مترمربعی")).toBeLessThan(line.indexOf("متری ("));
+  });
+
+  it("says how much was sold outside the target units, and nothing when there is none", () => {
+    expect(outsideNote({ outside_units: 5e9 } as TargetResult)).toContain("۵ میلیارد ریال فروش خارج از واحدهای هدف");
+    expect(outsideNote({ outside_units: 0 } as TargetResult)).toBeNull();
+    expect(outsideNote({ outside_units: null } as TargetResult)).toBeNull();
   });
 
   it("shows a dash, not zero, without a target or before the period starts", () => {

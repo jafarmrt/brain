@@ -179,6 +179,8 @@ export interface TargetResult {
   pace_basis: "monthly_targets" | "seasonal" | "days";
   amount: TargetBlock | null; amount_vs_last_year_pct: number | null;
   quantity: TargetBlock | null; quantity_unit: string;
+  /** Company only: sales of the period that belong to no target unit and are left out of `amount`. */
+  outside_units: number | null;
 }
 
 export interface AttainmentResponse { year: number; month: number | null; as_of: string; results: TargetResult[]; freshness: Freshness }
@@ -191,7 +193,9 @@ export interface TargetCell {
 
 export type TargetOptions = Record<"target_unit" | "product_group" | "agent" | "org", { value: string | number; label: string }[]>;
 
-interface TargetTable { year: number; as_of: string; measure: "amount" | "quantity"; options: TargetOptions }
+interface TargetTable { year: number; as_of: string; measure: "amount" | "quantity"; options: TargetOptions;
+  /** True when sales outside every target unit are left out. */
+  units_only: boolean }
 
 export interface TargetProgressResponse extends TargetTable {
   unit: string | null; basis: TargetResult["pace_basis"] | null;

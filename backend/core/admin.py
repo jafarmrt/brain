@@ -11,7 +11,8 @@ class SiteSettingsAdmin(admin.ModelAdmin):
     fieldsets = [
         ("خدمات و کالا", {"fields": ["service_level0_values"]}),
         ("اهداف", {"fields": ["target_measure", "pace_warning_pct", "seasonality_history_years",
-                              "targets_include_services", "default_quantity_family"]}),
+                              "targets_include_services", "targets_only_in_units",
+                              "default_quantity_family"]}),
         ("مشتری", {"fields": ["customer_overdue_factor", "customer_overdue_min_days", "customer_overdue_min_purchases",
                                "customer_rhythm_years", "customer_lost_days"]}),
         ("به‌روزرسانی داده", {"fields": ["refresh_every_hours", "refresh_work_hours_start", "refresh_work_hours_end",

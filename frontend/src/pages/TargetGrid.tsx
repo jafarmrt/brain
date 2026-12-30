@@ -8,7 +8,7 @@ import { dimensionLabel } from "../dimensions";
 import { columnValue, faDate, faDigits, faNumber, MONTHS, pickMoneyScale, pickRowScale, UNIT_LABEL } from "../format";
 import { useApi, useFilters, useUrlOption } from "../hooks";
 import { downloadCsv, type Cell } from "../lists";
-import { BehindLine, NoTargets, StatusLegend, StatusValue, TARGET_DIMS, TargetFilterBar, targetFilters, useMeasure } from "../targets";
+import { BehindLine, NoTargets, StatusLegend, StatusValue, TARGET_DIMS, TargetFilterBar, targetFilters, UnitsOnlyNote, useMeasure } from "../targets";
 
 const ROWS = ["target_unit", "agent", "product_group", "org", "target_unit,agent", "target_unit,product_group", "agent,product_group"];
 const rowsLabel = (rows: string) => rows.split(",").map(dimensionLabel).join(" و ");
@@ -119,6 +119,7 @@ export function TargetGrid({ switcher }: { switcher: ReactNode }) {
               {" "}برنامه از هدف ماهانه یا الگوی فصلی فروش هر خانه می‌آید؛ برای ترکیب‌های کم‌فروش تقریبی است.
               {(d.without_target ?? 0) > 0 && ` ${columnValue(d.without_target, "rial", outside, d.without_target!)} ${outside.label} از فروش فقط در ردیف «کل» آمده است، چون «${rowsLabel(rows.split(",")[0])}» آن هدف ندارد.`}
             </p>
+            <UnitsOnlyNote shown={d.units_only && !filters.target_unit} />
           </>
         ))}
       </Card>

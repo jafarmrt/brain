@@ -7,13 +7,17 @@ when they click a number.
 
 from dataclasses import dataclass, field
 
-from django.db.models import Count, F, FloatField, Q, Sum
-from django.db.models.functions import Abs
+from django.db.models import CharField, Count, F, FloatField, Q, Sum, Value
+from django.db.models.functions import Abs, Concat
 
 SALE = Q(is_return=False)
 RETURN = Q(is_return=True)
 # A zero unit cost means "not recorded yet", not "free".
 COSTED = Q(unit_cost__isnull=False) & ~Q(unit_cost=0)
+
+# The service centre numbers its invoices from 1 as well, so a number alone may
+# stand for two invoices: one of goods and one of services.
+INVOICE = Concat("product__kind", Value(" "), "invoice_no", output_field=CharField())
 
 BASE_AGGREGATES = {
     "gross": Sum("gross"),
@@ -25,8 +29,8 @@ BASE_AGGREGATES = {
     "net_ex_tax": Sum("net_ex_tax"),
     "sales_ex_tax": Sum("net_ex_tax", filter=SALE),
     "returns_ex_tax": Sum("net_ex_tax", filter=RETURN),
-    "invoice_count": Count("invoice_no", distinct=True, filter=SALE),
-    "return_invoice_count": Count("invoice_no", distinct=True, filter=RETURN),
+    "invoice_count": Count(INVOICE, distinct=True, filter=SALE),
+    "return_invoice_count": Count(INVOICE, distinct=True, filter=RETURN),
     "customer_count": Count("customer", distinct=True, filter=SALE),
     "product_count": Count("product", distinct=True, filter=SALE),
     "line_count": Count("id"),

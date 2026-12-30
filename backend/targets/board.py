@@ -11,7 +11,7 @@ from django.db.models import Min, Sum
 
 from core import jalali
 from core.models import SiteSettings, allowed_orgs
-from metrics.query import change_pct, scoped_lines
+from metrics.query import change_pct
 from warehouse.models import Agent
 
 from . import attainment as rules
@@ -54,9 +54,7 @@ class Board:
         # Parts of a year are judged against all targets, so `months` is set before narrowing.
         self.rollup.items = [i for i in self.rollup.items if all(i[1].get(d) == v for d, v in self.base.items())]
 
-        lines = scoped_lines(user).filter(date__lte=as_of.togregorian())
-        if not self.settings.targets_include_services:
-            lines = lines.filter(product__kind="product")
+        lines = rules.counted_lines(user, self.settings).filter(date__lte=as_of.togregorian())
         self.lines = lines.filter(**{FIELDS[d]: v for d, v in self.base.items()})
         self._cells = {}
 
@@ -266,7 +264,7 @@ def progress(year, **kwargs):
             years.append({"year": y, "complete": other.month_share(12) == 1, **_cell(found["year"])})
     entered = sum(cell["month_targets"].values()) if cell and cell["entered_months"] and cell["year"] else None
     return {
-        "year": year, "as_of": board.as_of.strftime("%Y/%m/%d"), "measure": board.measure,
+        "year": year, "as_of": board.as_of.strftime("%Y/%m/%d"), "measure": board.measure, "units_only": rules.counts_only_units(board.settings),
         "unit": cell["unit"] if cell else None, "basis": cell["basis"] if cell else None,
         "entered_months": cell["entered_months"] if cell else None, "entered_total": entered,
         "total": _cell(cell["year"]) if cell else None, "months": months, "years": years,
@@ -336,7 +334,7 @@ def grid(year, rows, column, *, month=None, cumulative=False, **kwargs):
     whole = board.cells().get(())
     covered = sum(sold(cell) for cell in board.cells(tuple(rows[:1])).values())
     return {
-        "year": year, "as_of": board.as_of.strftime("%Y/%m/%d"), "measure": board.measure,
+        "year": year, "as_of": board.as_of.strftime("%Y/%m/%d"), "measure": board.measure, "units_only": rules.counts_only_units(board.settings),
         "rows_by": list(rows), "column": column, "month": month, "cumulative": cumulative,
         "columns": heads, "rows": table,
         "total": {
@@ -379,6 +377,7 @@ def report(year, by, *, month=None, **kwargs):
     rows.sort(key=lambda r: (-(r["year_target"] or 0), r["label"]))
     return {
         "year": year, "month": month, "as_of": as_of.strftime("%Y/%m/%d"), "measure": board.measure, "by": by,
+        "units_only": rules.counts_only_units(board.settings),
         "month_complete": board.month_share(month) == 1, "rows": rows,
         "total": next((row for _, row in lines(())), None), "options": options(board, known),
     }
