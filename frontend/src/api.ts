@@ -38,6 +38,9 @@ export async function post<T>(path: string): Promise<T> {
 
 async function read<T>(response: Response): Promise<T> {
   if (response.status === 401 || response.status === 403) {
+    const refusal = await response.json().catch(() => null);
+    // Logged in, but an administrator has not opened this page: logging in again would not help.
+    if (refusal?.code === "no_access") throw new ApiError(response.status, refusal.detail);
     const next = encodeURIComponent(window.location.pathname + window.location.search);
     window.location.href = `/accounts/login/?next=${next}`;
     throw new ApiError(response.status, "نیاز به ورود");
@@ -58,7 +61,15 @@ async function read<T>(response: Response): Promise<T> {
 
 // ---------- Response types ----------
 
-export interface Me { username: string; name: string; can_admin: boolean; orgs: string[] | null }
+/** The pages an administrator opens per person (core/access.py). */
+export type PageKey = "overview" | "targets" | "why" | "customers" | "trend" | "explore" | "quality";
+
+export interface Me {
+  username: string; name: string; can_admin: boolean;
+  /** Names of the branches and units this person is limited to; null when there is no limit. */
+  scope: string[] | null;
+  company_target: boolean; pages: PageKey[];
+}
 
 export interface MetricDef {
   name: string; label: string; label_en: string; unit: string; description: string; higher_is_better: boolean;

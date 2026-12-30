@@ -66,7 +66,7 @@ export function Explore() {
 }
 
 function List({ switcher }: { switcher: ReactNode }) {
-  const { metrics } = useApp();
+  const { metrics, can } = useApp();
   const { filters, update } = useFilters();
   const [by] = useUrlOption("by", "target_unit");
   const [sortMetric, setSort] = useUrlOption("sort", "net_ex_tax");
@@ -110,7 +110,7 @@ function List({ switcher }: { switcher: ReactNode }) {
       <FilterBar showChips={false} />
       <div className="view-row">
         {switcher}
-        {filters.customer && !filters.customer.includes(",") && (
+        {can("customers") && filters.customer && !filters.customer.includes(",") && (
           <Link className="more" to={`/customers/${encodeURIComponent(filters.customer)}`}>پرونده این مشتری <Icon name="chevron" size={16} /></Link>
         )}
       </div>

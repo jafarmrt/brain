@@ -1,10 +1,10 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
 
 import type { ChangeSplit, DriversResponse, Effect, MoverSide, MoversResponse, Term } from "../api";
 import { Card, Delta, Empty, ErrorBox, Loading, MetricInfo, PageHead, Segmented } from "../components/bits";
 import { FilterBar, PillSelect } from "../components/FilterBar";
 import { Icon } from "../components/Icon";
+import { PageLink } from "../components/PageLink";
 import { dimensionLabel, nextDimension, rememberLabel } from "../dimensions";
 import { faNumber, faRange, money, percent, pickRowScale, signedMoney, type MoneyScale } from "../format";
 import { useApi, useFilters, useUrlOption } from "../hooks";
@@ -77,7 +77,7 @@ function Movers({ who, scale }: { who: string; scale: MoneyScale }) {
           );
           return (
             <li key={r.label + i}>
-              {r.filter ? <Link to={target(r.filter)} onClick={() => Object.entries(r.filter!).forEach(([k, v]) => rememberLabel(k, v, r.label))}>{body}</Link> : <span>{body}</span>}
+              {r.filter ? <PageLink page={who === "customer" ? "customers" : "explore"} to={target(r.filter)} onClick={() => Object.entries(r.filter!).forEach(([k, v]) => rememberLabel(k, v, r.label))}>{body}</PageLink> : <span>{body}</span>}
             </li>
           );
         })}

@@ -79,7 +79,7 @@ class UserAccessForm(forms.ModelForm):
     pages = forms.MultipleChoiceField(
         label="صفحه‌ها", required=False, widget=forms.CheckboxSelectMultiple,
         choices=[(page.key, page.label) for page in PAGES],
-        help_text="صفحه‌ای که تیک ندارد، نه در منو دیده می‌شود و نه خلاصه‌اش در صفحه‌های دیگر.",
+        help_text="صفحه‌ای که تیک ندارد، نه در منو دیده می‌شود و نه خلاصه‌اش در صفحه‌های دیگر. ریز فاکتورها در «تحلیل جزئیات» است.",
     )
 
     class Meta:
@@ -95,6 +95,7 @@ class UserAccessForm(forms.ModelForm):
         known = set(SalesOrg.objects.values_list("org", flat=True))
         self.fields["branches"].choices = [(org, org) for org in sorted(known | current)]
         self.initial["branches"] = sorted(current)
+        self.fields["units"].widget.can_add_related = False  # units are defined on their own page
 
     def _save_m2m(self):
         super()._save_m2m()
@@ -125,7 +126,7 @@ class PersonAdmin(UserAdmin):
     """Django's user page, plus what the person sees in the reports."""
 
     list_display = ["username", "full_name", "data", "company_target", "pages", "is_active"]
-    list_filter = ["is_active", "is_superuser", "access__company_target"]
+    list_filter = ["is_active", "is_superuser"]
     fieldsets = [
         (None, {"fields": ["username", "password", "first_name", "last_name", "email"]}),
         ("نوع کاربر", {

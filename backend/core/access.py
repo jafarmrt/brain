@@ -28,7 +28,7 @@ PAGES = [
     Page("why", "علت تغییر فروش"),
     Page("customers", "مشتریان"),
     Page("trend", "روند فروش"),
-    Page("explore", "تحلیل جزئیات (و ریز فاکتورها)"),
+    Page("explore", "تحلیل جزئیات"),
     Page("quality", "کیفیت داده"),
 ]
 
