@@ -1,9 +1,14 @@
+from django import forms
 from django.contrib import admin, messages
+from django.contrib.auth import get_user_model
+from django.contrib.auth.admin import UserAdmin
 
 from targets.mapping import apply_all as apply_target_mappings
 from warehouse import recompute
+from warehouse.models import SalesOrg
 
-from .models import AccessScope, SiteSettings, UnitOfMeasure, ValueAlias
+from .access import PAGES, access_of, visible_pages
+from .models import AccessScope, SiteSettings, UnitOfMeasure, UserAccess, ValueAlias
 
 
 @admin.register(SiteSettings)
@@ -66,9 +71,96 @@ class UnitOfMeasureAdmin(admin.ModelAdmin):
             messages.info(request, f"مقدار پایه {changed} قلم با واحد «{obj.name}» دوباره حساب شد.")
 
 
-@admin.register(AccessScope)
-class AccessScopeAdmin(admin.ModelAdmin):
-    list_display = ["user", "org"]
-    list_filter = ["org"]
-    search_fields = ["user__username", "org"]
-    autocomplete_fields = ["user"]
+class UserAccessForm(forms.ModelForm):
+    branches = forms.MultipleChoiceField(
+        label="شعبه‌ها", required=False, widget=forms.CheckboxSelectMultiple,
+        help_text="همه فروش این شعبه‌ها. شعبه‌ها از داده فروش خوانده می‌شوند.",
+    )
+    pages = forms.MultipleChoiceField(
+        label="صفحه‌ها", required=False, widget=forms.CheckboxSelectMultiple,
+        choices=[(page.key, page.label) for page in PAGES],
+        help_text="صفحه‌ای که تیک ندارد، نه در منو دیده می‌شود و نه خلاصه‌اش در صفحه‌های دیگر.",
+    )
+
+    class Meta:
+        model = UserAccess
+        fields = ["all_data", "branches", "units", "company_target", "pages"]
+        widgets = {"units": forms.CheckboxSelectMultiple}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        current = set()
+        if self.instance.pk:
+            current = set(self.instance.user.access_scopes.values_list("org", flat=True))
+        known = set(SalesOrg.objects.values_list("org", flat=True))
+        self.fields["branches"].choices = [(org, org) for org in sorted(known | current)]
+        self.initial["branches"] = sorted(current)
+
+    def _save_m2m(self):
+        super()._save_m2m()
+        user = self.instance.user
+        chosen = set(self.cleaned_data["branches"])
+        user.access_scopes.exclude(org__in=chosen).delete()
+        for org in chosen - set(user.access_scopes.values_list("org", flat=True)):
+            AccessScope.objects.create(user=user, org=org)
+
+
+class UserAccessInline(admin.StackedInline):
+    model = UserAccess
+    form = UserAccessForm
+    can_delete = False
+    min_num = max_num = 1
+    fieldsets = [
+        ("کدام داده‌ها؟", {"fields": ["all_data", "branches", "units"]}),
+        ("هدف کل شرکت", {"fields": ["company_target"]}),
+        ("کدام صفحه‌ها؟", {"fields": ["pages"]}),
+    ]
+
+
+admin.site.unregister(get_user_model())
+
+
+@admin.register(get_user_model())
+class PersonAdmin(UserAdmin):
+    """Django's user page, plus what the person sees in the reports."""
+
+    list_display = ["username", "full_name", "data", "company_target", "pages", "is_active"]
+    list_filter = ["is_active", "is_superuser", "access__company_target"]
+    fieldsets = [
+        (None, {"fields": ["username", "password", "first_name", "last_name", "email"]}),
+        ("نوع کاربر", {
+            "fields": ["is_active", "is_staff", "is_superuser"],
+            "description": "«ابرکاربر» مدیر سامانه است و همه داده‌ها و صفحه‌ها را می‌بیند. برای محدود کردن دید یک نفر، "
+                           "این تیک را بردارید و ذخیره کنید تا بخش «دسترسی در گزارش‌ها» باز شود.",
+        }),
+        ("اجازه‌های پنل مدیریت", {"fields": ["groups", "user_permissions"], "classes": ["collapse"]}),
+        ("تاریخ‌ها", {"fields": ["last_login", "date_joined"], "classes": ["collapse"]}),
+    ]
+
+    def get_inlines(self, request, obj):
+        return [UserAccessInline] if obj and not obj.is_superuser else []
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).select_related("access").prefetch_related("access__units", "access_scopes")
+
+    @admin.display(description="نام")
+    def full_name(self, user):
+        return user.get_full_name()
+
+    @admin.display(description="داده")
+    def data(self, user):
+        access = access_of(user)
+        if user.is_superuser or access.all_data:
+            return "همه"
+        units = access.units.all() if access.pk else []
+        return "، ".join([*(s.org for s in user.access_scopes.all()), *(u.name for u in units)]) or "هیچ"
+
+    @admin.display(description="هدف کل شرکت", boolean=True)
+    def company_target(self, user):
+        access = access_of(user)
+        return user.is_superuser or access.all_data or access.company_target
+
+    @admin.display(description="صفحه‌ها")
+    def pages(self, user):
+        seen = visible_pages(user)
+        return "همه" if len(seen) == len(PAGES) else "، ".join(p.label for p in PAGES if p.key in seen) or "هیچ"

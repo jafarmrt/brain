@@ -10,7 +10,8 @@ from collections import defaultdict
 from django.db.models import Min, Sum
 
 from core import jalali
-from core.models import SiteSettings, allowed_orgs
+from core.access import reach_of, sees_company_target, sees_everything
+from core.models import SiteSettings
 from metrics.query import change_pct
 from warehouse.models import Agent
 
@@ -49,7 +50,7 @@ class Board:
         self.amount_field = rules.MEASURE_FIELD[self.settings.target_measure]
         self.month_now, self.fraction = rules._progress(year, as_of)
         self.history = rules.complete_years(year, self.settings.seasonality_history_years)
-        self.orgs = allowed_orgs(user) if user is not None else None
+        self.reach = reach_of(user)
         self.rollup = Rollup(Target.objects.filter(year=year).select_related("product_group"))
         # Parts of a year are judged against all targets, so `months` is set before narrowing.
         self.rollup.items = [i for i in self.rollup.items if all(i[1].get(d) == v for d, v in self.base.items())]
@@ -141,8 +142,8 @@ class Board:
     def _evaluate(self, dims):
         parts = self.rollup.split(dims)
         scopes = {key: {**self.base, **dict(zip(dims, key))} for key in parts}
-        if self.orgs is not None:
-            seen = {frozenset(s.items()) for s in rules.visible_scopes(list(scopes.values()), self.orgs)}
+        if self.reach is not None:
+            seen = {frozenset(s.items()) for s in rules.visible_scopes(list(scopes.values()), self.reach)}
             scopes = {key: s for key, s in scopes.items() if frozenset(s.items()) in seen}
         if not scopes:
             return {}
@@ -222,22 +223,27 @@ def _label(dim, value, known):
     return known[dim][value][1] if dim in known else str(value)
 
 
-def options(board, known):
-    """The units, groups, agents and branches that have targets this year, for the filters."""
-    free = Board(board.year, as_of=board.as_of, user=board.user, settings=board.settings) if board.base else board
+def options(board, known, user):
+    """The units, groups, agents and branches that have targets this year and this user may see, for the filters."""
+    free = board
+    if board.base or board.user != user:
+        free = Board(board.year, as_of=board.as_of, user=user, settings=board.settings)
     out = {}
     for dim in Target.DIMENSIONS:
         scopes = [{dim: key[0]} for key in free.rollup.split((dim,))]
-        if free.orgs is not None:
-            scopes = rules.visible_scopes(scopes, free.orgs)
+        if free.reach is not None:
+            scopes = rules.visible_scopes(scopes, free.reach)
         values = [s[dim] for s in scopes]
         values.sort(key=lambda v: known[dim][v] if dim in known else (0, str(v)))
         out[dim] = [{"value": _label(dim, v, known) if dim == "agent" else v, "label": _label(dim, v, known)} for v in values]
     return out
 
 
-def progress(year, **kwargs):
+def progress(year, *, user=None, **kwargs):
     """Target and sales of one scope: month by month, added up, and beside the years before."""
+    # The company target, for whoever may see it, is compared with the whole company's sales.
+    opened = not kwargs.get("base") and sees_company_target(user) and not sees_everything(user)
+    kwargs["user"] = None if opened else user
     board = Board(year, **kwargs)
     known = names()
     cell = board.cells().get(())
@@ -268,7 +274,7 @@ def progress(year, **kwargs):
         "unit": cell["unit"] if cell else None, "basis": cell["basis"] if cell else None,
         "entered_months": cell["entered_months"] if cell else None, "entered_total": entered,
         "total": _cell(cell["year"]) if cell else None, "months": months, "years": years,
-        "options": options(board, known),
+        "options": options(board, known, user),
     }
 
 
@@ -342,7 +348,7 @@ def grid(year, rows, column, *, month=None, cumulative=False, **kwargs):
         } if whole else None,
         # Sales of agents, groups … without a target: part of the total, but in no row.
         "without_target": sold(whole) - covered if whole and board.measure == "amount" else None,
-        "options": options(board, known),
+        "options": options(board, known, board.user),
     }
 
 
@@ -379,5 +385,5 @@ def report(year, by, *, month=None, **kwargs):
         "year": year, "month": month, "as_of": as_of.strftime("%Y/%m/%d"), "measure": board.measure, "by": by,
         "units_only": rules.counts_only_units(board.settings),
         "month_complete": board.month_share(month) == 1, "rows": rows,
-        "total": next((row for _, row in lines(())), None), "options": options(board, known),
+        "total": next((row for _, row in lines(())), None), "options": options(board, known, board.user),
     }

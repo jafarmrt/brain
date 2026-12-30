@@ -2,7 +2,7 @@ from django.contrib.auth.models import Permission, User
 from django.test import Client, TestCase, override_settings
 from rest_framework.test import APIClient
 
-from core.models import AccessScope
+from core.models import AccessScope, UserAccess
 from ingest.pipeline import run_import
 from ingest.sources import DataFrameSource
 from ingest.testing import frame, line, refund, sale
@@ -82,7 +82,7 @@ class MetricTests(TestCase):
         self.assertEqual(query.compute(["net_ex_tax"], query.lines(user, self.params(), period))["net_ex_tax"], 500)
         nobody = User.objects.create_user("nobody", password="x")
         self.assertIsNone(query.compute(["net_ex_tax"], query.lines(nobody, self.params(), period))["net_ex_tax"])
-        nobody.user_permissions.add(Permission.objects.get(codename="view_all_data"))
+        UserAccess.objects.create(user=nobody, all_data=True)
         nobody = User.objects.get(pk=nobody.pk)
         self.assertEqual(query.compute(["net_ex_tax"], query.lines(nobody, self.params(), period))["net_ex_tax"], 1400)
 

@@ -2,6 +2,7 @@ from django.conf import settings
 from django.core.validators import MinValueValidator
 from django.db import models
 
+from .access import default_pages, sees_everything
 from .normalize import normalize_text
 
 
@@ -221,8 +222,37 @@ class UnitOfMeasure(models.Model):
         return "other"
 
 
+class UserAccess(models.Model):
+    """What one person sees. Superusers have no limits; `core.access` applies the rest."""
+
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="access", verbose_name="کاربر",
+    )
+    all_data = models.BooleanField(
+        "همه داده‌ها", default=False,
+        help_text="فروش و هدف همه شعبه‌ها و واحدها. وقتی روشن است، انتخاب شعبه و واحد در پایین اثری ندارد.",
+    )
+    units = models.ManyToManyField(
+        "targets.TargetUnit", blank=True, related_name="people", verbose_name="واحدهای فروش",
+        help_text="برای کسی که فقط بخشی از یک شعبه را باید ببیند، مثلاً مدیر یک واحد. به شعبه‌های بالا اضافه می‌شود.",
+    )
+    company_target = models.BooleanField(
+        "هدف کل شرکت را ببیند", default=False,
+        help_text="برای کسی که همه داده‌ها را نمی‌بیند. هدف کل شرکت همراه با فروش کل شرکت و درصد تحقق نشان داده می‌شود؛ "
+                  "هدف شعبه‌ها، واحدها و گروه‌های کالای دیگر پنهان می‌ماند.",
+    )
+    pages = models.JSONField("صفحه‌ها", default=default_pages, blank=True)
+
+    class Meta:
+        verbose_name = "دسترسی در گزارش‌ها"
+        verbose_name_plural = "دسترسی در گزارش‌ها"
+
+    def __str__(self):
+        return str(self.user)
+
+
 class AccessScope(models.Model):
-    """Row-level access: which sales organisations (branches) a user may see."""
+    """Row-level access: a sales organisation (branch) a user may see."""
 
     user = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
@@ -234,7 +264,6 @@ class AccessScope(models.Model):
         verbose_name = "دسترسی شعبه"
         verbose_name_plural = "دسترسی‌های شعبه"
         unique_together = [("user", "org")]
-        permissions = [("view_all_data", "دیدن داده همه شعبه‌ها")]
 
     def __str__(self):
         return f"{self.user} — {self.org}"
@@ -245,7 +274,11 @@ class AccessScope(models.Model):
 
 
 def allowed_orgs(user):
-    """None means every organisation; otherwise the set of allowed orgs."""
-    if user.is_superuser or user.has_perm("core.view_all_data"):
+    """None means everything; otherwise the whole branches a user may see.
+
+    Someone may also be limited to a unit inside a branch, so do not filter
+    sales by this: use `metrics.query.scoped_lines`.
+    """
+    if sees_everything(user):
         return None
     return set(user.access_scopes.values_list("org", flat=True))
