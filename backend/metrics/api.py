@@ -1,6 +1,6 @@
 """JSON API used by the dashboard front end.
 
-Every endpoint honours the user's branch access (core.AccessScope).
+Every endpoint honours what the user may see (core.access): the data and the pages.
 Common query parameters: year, month, from, to (Jalali, 1405/08/25),
 kind (product | service | all), org, channel, section, target_unit,
 product_group, level0..level3, agent, customer, city, product (comma lists).
@@ -13,7 +13,10 @@ from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.response import Response
 
 from core import jalali
-from core.models import SiteSettings, allowed_orgs
+from core.access import (
+    NoAccess, needs_page, reach_of, sees_company_target, sees_everything, visible_pages, visible_sections,
+)
+from core.models import SiteSettings
 from ingest.models import ImportBatch
 from targets import board
 from targets.attainment import attainment
@@ -91,12 +94,16 @@ def _freshness():
 @api_view(["GET"])
 def me(request):
     user = request.user
-    orgs = allowed_orgs(user)
+    reach = reach_of(user)
+    units = TargetUnit.objects.filter(id__in=reach.units) if reach else []
     return Response({
         "username": user.get_username(),
         "name": user.get_full_name() or user.get_username(),
         "can_admin": user.is_staff,
-        "orgs": None if orgs is None else sorted(orgs),
+        # Branches and units this person is limited to; null: no limit.
+        "scope": None if reach is None else [*sorted(reach.orgs), *(u.name for u in units)],
+        "company_target": sees_company_target(user),
+        "pages": visible_pages(user),
     })
 
 
@@ -111,12 +118,12 @@ def metric_catalogue(request):
 
 @api_view(["GET"])
 def filter_options(request):
-    orgs = allowed_orgs(request.user)
+    sections = visible_sections(request.user)
     sales_orgs = SalesOrg.objects.all()
     units = TargetUnit.objects.filter(is_active=True)
-    if orgs is not None:
-        sales_orgs = sales_orgs.filter(org__in=orgs)
-        units = units.filter(sales_orgs__org__in=orgs).distinct()
+    if sections is not None:
+        sales_orgs = sections
+        units = units.filter(sales_orgs__in=sections).distinct()
     lines = query.scoped_lines(request.user)
     span = lines.aggregate(first=Min("jyear"), last=Max("jyear"))
     return Response({
@@ -131,6 +138,7 @@ def filter_options(request):
 
 
 @api_view(["GET"])
+@needs_page("overview", "explore")
 def kpis(request):
     names = _metric_names(request, "net_ex_tax,sales_ex_tax,returns_ex_tax,discount_pct,return_ratio,invoice_count,customer_count,qty_area")
     params = _params(request)
@@ -149,10 +157,27 @@ def kpis(request):
     return Response(result)
 
 
+# Splits that pages other than «تحلیل جزئیات» show; the rest open with that page only.
+OVERVIEW_SPLITS = {"target_unit", "product_group", "channel"}
+
+
+def _check_split(user, params, by):
+    pages = visible_pages(user)
+    allowed = (
+        "explore" in pages
+        or ("overview" in pages and set(by) <= OVERVIEW_SPLITS)
+        or ("customers" in pages and by == ["product"] and params.get("customer"))  # what a customer buys
+    )
+    if not allowed:
+        raise NoAccess
+
+
 @api_view(["GET"])
+@needs_page("explore", "overview", "customers")
 def breakdown(request):
     params = _params(request)
     by = [b for b in (params.get("by") or "channel").split(",") if b]
+    _check_split(request.user, params, by)
     names = _metric_names(request, "net_ex_tax")
     try:
         result = query.breakdown(request.user, params, names, by)
@@ -165,6 +190,7 @@ def breakdown(request):
 
 
 @api_view(["GET"])
+@needs_page("trend", "overview")
 def timeseries(request):
     params = _params(request)
     names = _metric_names(request, "net_ex_tax")
@@ -182,6 +208,7 @@ def timeseries(request):
 
 
 @api_view(["GET"])
+@needs_page("targets")
 def target_attainment(request):
     params = _params(request)
     latest = query.latest_data_date()
@@ -231,6 +258,7 @@ def _board_options(request, params):
 
 
 @api_view(["GET"])
+@needs_page("targets")
 def target_progress(request):
     """One scope month by month, added up, and beside the years before."""
     year, options = _board_options(request, _params(request))
@@ -238,6 +266,7 @@ def target_progress(request):
 
 
 @api_view(["GET"])
+@needs_page("targets")
 def target_grid(request):
     """Targets in two directions: agent × product group, unit → agent × month, …"""
     params = _params(request)
@@ -249,6 +278,7 @@ def target_grid(request):
 
 
 @api_view(["GET"])
+@needs_page("targets")
 def target_report(request):
     """Start of the year to a month, and that month alone, against target and last year."""
     params = _params(request)
@@ -258,13 +288,14 @@ def target_report(request):
 
 
 @api_view(["GET"])
+@needs_page("quality")
 def data_quality(request):
     batch = ImportBatch.objects.order_by("-started_at").first()
     if batch is None:
         return Response({"batch": None, "issues": []})
     # Samples and messages quote values of any branch, so only people who may
     # see every branch get them.
-    unrestricted = allowed_orgs(request.user) is None
+    unrestricted = sees_everything(request.user)
     return Response({
         "batch": {
             "id": batch.id, "source": batch.get_source_display(), "status": batch.status,
@@ -285,6 +316,7 @@ LINES_PER_PAGE = 50
 
 
 @api_view(["GET"])
+@needs_page("why")
 def sales_drivers(request):
     """Why sales changed: quantity, mix, price, products that came or went."""
     params = _params(request)
@@ -297,6 +329,7 @@ def sales_drivers(request):
 
 
 @api_view(["GET"])
+@needs_page("why")
 def sales_movers(request):
     """Who and what gained or lost the most, in rials."""
     params = _params(request)
@@ -305,6 +338,7 @@ def sales_movers(request):
 
 
 @api_view(["GET"])
+@needs_page("customers")
 def customer_overview(request):
     params = _params(request)
     result = _checked(customers.overview, request.user, params, params.get("status") or "overdue")
@@ -315,6 +349,7 @@ def customer_overview(request):
 
 
 @api_view(["GET"])
+@needs_page("customers")
 def customer_profile(request, code):
     result = customers.profile(request.user, _params(request), code)
     if result is None:
@@ -323,6 +358,7 @@ def customer_profile(request, code):
 
 
 @api_view(["GET"])
+@needs_page("explore")
 def sales_matrix(request):
     params = _params(request)
     metric = _metric_names(request, "net_ex_tax")[0]
@@ -331,17 +367,20 @@ def sales_matrix(request):
 
 
 @api_view(["GET"])
+@needs_page("explore")
 def daily_sales(request):
     return Response(tables.daily(request.user, _params(request)))
 
 
 @api_view(["GET"])
+@needs_page("explore")
 def invoice_lines(request):
     params = _params(request)
     return Response(tables.line_page(request.user, params, int(params.get("page") or 1), LINES_PER_PAGE))
 
 
 @api_view(["GET"])
+@needs_page("explore")
 def invoice_lines_csv(request):
     response = StreamingHttpResponse(tables.export_csv(request.user, _params(request)), content_type="text/csv; charset=utf-8")
     response["Content-Disposition"] = 'attachment; filename="invoice-lines.csv"'

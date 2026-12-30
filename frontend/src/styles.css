@@ -161,6 +161,8 @@ small { font-size: .8rem; color: var(--text-secondary); font-weight: 400; }
 .topbar { display: flex; align-items: center; gap: 10px; height: 60px; padding-inline: 24px; }
 .topbar .brand { display: none; }
 .topbar .spacer { flex: 1; }
+/* What would be a link, for someone who may not open that page. */
+.no-link > .icon:last-child { visibility: hidden; }
 .freshness { color: var(--text-secondary); font-size: .88rem; padding-block: 8px; }
 .freshness b { color: var(--text-primary); font-weight: 600; }
 .who { color: var(--text-secondary); font-size: .88rem; }
@@ -233,14 +235,14 @@ small { font-size: .8rem; color: var(--text-secondary); font-weight: 400; }
 /* ---------- Attention list ---------- */
 .attention ul { list-style: none; margin: 0; padding: 0; }
 .attention li + li { border-block-start: 1px solid var(--grid); }
-.attention a { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 0 10px; padding: 9px 6px; margin-inline: -6px; border-radius: 8px; color: inherit; }
+.attention li > * { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 0 10px; padding: 9px 6px; margin-inline: -6px; border-radius: 8px; color: inherit; }
 .attention a:hover { background: var(--surface-2); text-decoration: none; }
 .attention-name { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
 .attention-name strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .attention-text { grid-column: 1; grid-row: 2; display: flex; flex-wrap: wrap; gap: 0 10px; align-items: center; }
 .attention-pace { grid-column: 2; grid-row: 1 / 3; display: flex; flex-direction: column; align-items: center; line-height: 1.3; }
 .attention-pace b { font-size: 1.35rem; font-weight: 800; }
-.attention a > .icon { grid-column: 3; grid-row: 1 / 3; color: var(--text-muted); }
+.attention li > * > .icon { grid-column: 3; grid-row: 1 / 3; color: var(--text-muted); }
 
 /* ---------- KPI tile ---------- */
 .kpi { display: flex; flex-direction: column; gap: 3px; text-align: start; padding: 14px 16px; }
@@ -307,6 +309,7 @@ small { font-size: .8rem; color: var(--text-secondary); font-weight: 400; }
   padding: 11px 8px; border-block-start: 1px solid var(--grid); color: inherit;
 }
 .target-row:hover { background: var(--surface-2); text-decoration: none; }
+.target-row.no-link:hover { background: none; }
 .target-row > .icon { color: var(--text-muted); }
 .target-name { display: flex; flex-direction: column; min-width: 0; }
 .target-name strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

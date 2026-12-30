@@ -9,6 +9,7 @@ import { baseOption, Chart, usePalette } from "../components/Chart";
 import { FilterBar } from "../components/FilterBar";
 import { Icon } from "../components/Icon";
 import { KpiTile } from "../components/KpiTile";
+import { PageLink } from "../components/PageLink";
 import { useApp } from "../context";
 import { filterValueLabel, rememberLabel } from "../dimensions";
 import { faDigits, faNumber, faRange, money, MONTHS, percent, pickMoneyScale, type MoneyScale } from "../format";
@@ -46,7 +47,8 @@ function withoutPeriod(filters: Record<string, string>) {
 function useScopeTarget(filters: Record<string, string>) {
   const scope = withoutPeriod(filters);
   const keys = Object.keys(scope);
-  const comparable = keys.every((k) => (TARGET_DIMS as string[]).includes(k));
+  const { can } = useApp();
+  const comparable = can("targets") && keys.every((k) => (TARGET_DIMS as string[]).includes(k));
   const response = useApi<AttainmentResponse>(comparable ? "targets/attainment/" : null, {
     year: filters.year, month: filters.month, dims: keys.length ? keys.join(",") : "company",
   });
@@ -120,7 +122,7 @@ function Attention({ filters }: { filters: Record<string, string> }) {
         <ul>
           {worst.map(({ dim, label, result }) => (
             <li key={dim}>
-              <Link to={{ pathname: "/explore", search: detailSearch(result, dim, cleanPeriod(period)) }}>
+              <PageLink page="explore" to={{ pathname: "/explore", search: detailSearch(result, dim, cleanPeriod(period)) }}>
                 <span className="attention-name"><small>{label}</small><strong>{result.label}</strong></span>
                 <span className="attention-text">
                   <Status status={result.amount!.status} />
@@ -128,7 +130,7 @@ function Attention({ filters }: { filters: Record<string, string> }) {
                 </span>
                 <span className="attention-pace"><b>{percent(result.amount!.pace_pct, 0)}</b><small>برنامه</small></span>
                 <Icon name="chevron" size={18} />
-              </Link>
+              </PageLink>
             </li>
           ))}
         </ul>
@@ -175,8 +177,9 @@ function TrendChart({ year, filters, scale }: { year: number; filters: Record<st
 
 /** Two questions that come after «are we on plan?»: why did sales change, and which customers went quiet. */
 function Pointers({ filters, scale }: { filters: Record<string, string>; scale: MoneyScale }) {
-  const drivers = useApi<DriversResponse>("drivers/", { ...filters, limit: 1 });
-  const customers = useApi<CustomersResponse>("customers/", { ...filters, limit: 1 });
+  const { can } = useApp();
+  const drivers = useApi<DriversResponse>(can("why") ? "drivers/" : null, { ...filters, limit: 1 });
+  const customers = useApi<CustomersResponse>(can("customers") ? "customers/" : null, { ...filters, limit: 1 });
   const search = new URLSearchParams(filters).toString();
   const total = drivers.data?.total;
   const reason = total && (total.value !== 0 || total.previous !== 0) ? explainChange(total) : null;
@@ -201,7 +204,7 @@ function Pointers({ filters, scale }: { filters: Record<string, string>; scale: 
 }
 
 export function Overview() {
-  const { metrics, options } = useApp();
+  const { me, metrics, options, can } = useApp();
   const { filters, update } = useFilters();
   const [search] = useSearchParams();
   const [split, setSplit] = useUrlOption("split", "target_unit");
@@ -232,13 +235,14 @@ export function Overview() {
       {target.error && !kpis.error && <ErrorBox message={target.error} />}
 
       <div className="stack">
-        {target.loading ? <Loading height={230} /> : (
+        {target.loading ? <Loading height={230} /> : can("targets") && (
           <div className={`grid ${target.result && !scoped ? "lead" : ""}`}>
             {target.result && <Headline result={target.result} scopeName={scopeName} period={periodName} />}
             {!scoped && <Attention filters={filters} />}
           </div>
         )}
 
+        {me?.scope && !scoped && target.result && <p className="muted">هدف بالا برای کل شرکت است. عددهای پایین فقط {me.scope.join("، ")} را نشان می‌دهند.</p>}
         <div className="grid kpis">
           {KPI_METRICS.map((name) =>
             metrics[name] && kpis.data ? (
@@ -253,7 +257,7 @@ export function Overview() {
 
         <div className="grid halves">
           <Card className="chart-card" title="روند ماهانه فروش" unit={`خالص بدون مالیات، ${scale.label}${partial ? `؛ ${partial}` : ""}`}
-            actions={<Link className="more" to={{ pathname: "/trend", search: search.toString() }}>سال‌های بیشتر <Icon name="chevron" size={16} /></Link>}>
+            actions={can("trend") && <Link className="more" to={{ pathname: "/trend", search: search.toString() }}>سال‌های بیشتر <Icon name="chevron" size={16} /></Link>}>
             <div className="legend" aria-hidden="true">
               <span><i className="ln" />{faDigits(year)}</span>
               <span><i className="ln prev" />{faDigits(year - 1)}</span>
@@ -274,7 +278,7 @@ export function Overview() {
                   update({ ...row.filter, split: next?.value });
                 }} />
             ) : !breakdown.error && <Empty>برای این فیلترها فروشی ثبت نشده است.</Empty>}
-            {breakdown.data && breakdown.data.rows.length > 0 && (
+            {can("explore") && breakdown.data && breakdown.data.rows.length > 0 && (
               <Link className="more" to={{ pathname: "/explore", search: new URLSearchParams({ ...filters, by: split }).toString() }}>
                 جدول کامل ({faNumber(breakdown.data.count)} ردیف) <Icon name="chevron" size={16} />
               </Link>

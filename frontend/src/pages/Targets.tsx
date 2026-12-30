@@ -1,11 +1,11 @@
 import type { ReactNode } from "react";
-import { Link } from "react-router-dom";
 
 import type { AttainmentResponse, TargetBlock, TargetResult } from "../api";
 import { Bullet } from "../components/Bullet";
 import { Card, Delta, Empty, ErrorBox, Loading, PageHead, Segmented, Status, STATUS_LABEL, Tabs } from "../components/bits";
 import { PeriodPills } from "../components/FilterBar";
 import { Icon } from "../components/Icon";
+import { PageLink } from "../components/PageLink";
 import { useApp } from "../context";
 import { faDate, faDigits, faNumber, money, MONTHS, percent, pickMoneyScale, UNIT_LABEL, type MoneyScale } from "../format";
 import { useApi, useFilters, useUrlOption } from "../hooks";
@@ -66,7 +66,7 @@ function Row({ result, dim, measure, scale, filters }: { result: TargetResult; d
   const unit = measure === "amount" ? "" : ` ${UNIT_LABEL[result.quantity_unit] ?? ""}`;
   const note = derivedNote(result);
   return (
-    <Link className="target-row" to={{ pathname: "/explore", search: detailSearch(result, dim, filters) }}>
+    <PageLink page="explore" className="target-row" to={{ pathname: "/explore", search: detailSearch(result, dim, filters) }}>
       <span className="target-name">
         <strong>{result.label}</strong>
         <Status status={block.status} />
@@ -80,7 +80,7 @@ function Row({ result, dim, measure, scale, filters }: { result: TargetResult; d
       <span className="target-stat"><small>نسبت به برنامه</small><b>{percent(block.pace_pct, 0)}</b></span>
       <span className="target-stat"><small>لازم در هر ماه</small><b>{value(block.required_per_month)}</b></span>
       <Icon name="chevron" size={18} />
-    </Link>
+    </PageLink>
   );
 }
 
@@ -138,7 +138,7 @@ function TargetsNow({ switcher }: { switcher: ReactNode }) {
       <div className="stack">
         {company.error && <ErrorBox message={company.error} />}
         {company.loading ? <Loading height={200} /> : companyResult ? <Hero result={companyResult} measure={measure} scale={scale} />
-          : !company.error && <Empty>{me?.orgs ? "هدف کل شرکت فقط برای کاربرانی نمایش داده می‌شود که همه شعبه‌ها را می‌بینند." : <NoTargets what="هدف کل شرکت" />}</Empty>}
+          : !company.error && <Empty>{me && !me.company_target ? "هدف کل شرکت برای شما باز نیست. مدیر سامانه می‌تواند آن را باز کند." : <NoTargets what="هدف کل شرکت" />}</Empty>}
 
         <Card title="چه کسی عقب است و چه کسی جلو؟"
           unit={`عقب‌مانده‌ترین‌ها اول${measure === "amount" ? `؛ مبالغ به ${scale.label}` : ""}`}>

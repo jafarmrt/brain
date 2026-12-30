@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react";
-import { Link, NavLink, Route, Routes, useLocation, useSearchParams } from "react-router-dom";
+import { useEffect, useState, type ReactNode } from "react";
+import { Link, Navigate, NavLink, Route, Routes, useLocation, useSearchParams } from "react-router-dom";
 
-import { csrfToken } from "./api";
-import { ErrorBox } from "./components/bits";
+import { csrfToken, type PageKey } from "./api";
+import { ErrorBox, Loading } from "./components/bits";
 import { Icon, type IconName } from "./components/Icon";
 import { useApp } from "./context";
 import { faDate, faMoment } from "./format";
@@ -18,14 +18,14 @@ import { Trend } from "./pages/Trend";
 import { SyncButton } from "./sync";
 
 // On a phone the last page is reached from the data date in the top bar, so the bottom bar keeps room for thumbs.
-const NAV: { to: string; label: string; short: string; icon: IconName; end?: boolean; wide?: boolean }[] = [
-  { to: "/", label: "خلاصه", short: "خلاصه", icon: "home", end: true },
-  { to: "/targets", label: "هدف و عملکرد", short: "هدف", icon: "target" },
-  { to: "/why", label: "علت تغییر فروش", short: "علت", icon: "reason" },
-  { to: "/customers", label: "مشتریان", short: "مشتری", icon: "people" },
-  { to: "/trend", label: "روند فروش", short: "روند", icon: "trend" },
-  { to: "/explore", label: "تحلیل جزئیات", short: "جزئیات", icon: "explore" },
-  { to: "/quality", label: "کیفیت داده", short: "داده", icon: "quality", wide: true },
+const NAV: { page: PageKey; to: string; label: string; short: string; icon: IconName; end?: boolean; wide?: boolean }[] = [
+  { page: "overview", to: "/", label: "خلاصه", short: "خلاصه", icon: "home", end: true },
+  { page: "targets", to: "/targets", label: "هدف و عملکرد", short: "هدف", icon: "target" },
+  { page: "why", to: "/why", label: "علت تغییر فروش", short: "علت", icon: "reason" },
+  { page: "customers", to: "/customers", label: "مشتریان", short: "مشتری", icon: "people" },
+  { page: "trend", to: "/trend", label: "روند فروش", short: "روند", icon: "trend" },
+  { page: "explore", to: "/explore", label: "تحلیل جزئیات", short: "جزئیات", icon: "explore" },
+  { page: "quality", to: "/quality", label: "کیفیت داده", short: "داده", icon: "quality", wide: true },
 ];
 
 type Theme = "auto" | "light" | "dark";
@@ -70,19 +70,35 @@ function Welcome({ canAdmin }: { canAdmin: boolean }) {
           <p className="muted">فایل اکسل فروش را وارد کنید تا نمودارها و هدف‌ها این‌جا دیده شوند.</p>
           <a className="btn primary" href="/admin/ingest/importbatch/add/">ورود داده</a>
         </>
-      ) : <p className="muted">پس از ورود داده یا دریافت دسترسی به یک شعبه، گزارش‌ها این‌جا دیده می‌شوند. از مدیر سامانه بپرسید.</p>}
+      ) : <p className="muted">پس از ورود داده یا باز شدن داده یک شعبه یا واحد برای شما، گزارش‌ها این‌جا دیده می‌شوند. از مدیر سامانه بپرسید.</p>}
+    </div>
+  );
+}
+
+/** A page that is not open to this person. The first page then gives way to one that is. */
+function Closed({ first }: { first?: string }) {
+  const { pathname } = useLocation();
+  if (pathname === "/" && first) return <Navigate to={first} replace />;
+  return (
+    <div className="card welcome">
+      <h1>{first ? "این صفحه برای شما باز نیست" : "هنوز صفحه‌ای برای شما باز نشده است"}</h1>
+      <p className="muted">مدیر سامانه می‌تواند دسترسی شما را تغییر دهد.</p>
+      {first && <Link className="btn primary" to={first}>رفتن به صفحه اول</Link>}
     </div>
   );
 }
 
 export function App() {
-  const { me, options, error } = useApp();
+  const { me, options, error, can } = useApp();
   const [theme, cycleTheme] = useTheme();
   const { pathname } = useLocation();
   const [search] = useSearchParams();
   // Keep the global filters when moving between pages.
   const carried = new URLSearchParams([...search.entries()].filter(([k]) => (FILTER_KEYS as readonly string[]).includes(k))).toString();
   const fresh = options?.freshness;
+  const updated = fresh?.last_import ? `آخرین به‌روزرسانی: ${faMoment(fresh.last_import)}` : undefined;
+  const nav = NAV.filter((item) => can(item.page));
+  const guard = (page: PageKey, element: ReactNode) => (can(page) ? element : <Closed first={nav[0]?.to} />);
   const empty = !!options && options.years.length === 0 && pathname !== "/quality";
 
   useEffect(() => {
@@ -96,7 +112,7 @@ export function App() {
       <aside className="side">
         <span className="brand"><Icon name="bars" size={22} /> تحلیل فروش</span>
         <nav className="sidenav" aria-label="صفحه‌ها">
-          {NAV.map((item) => (
+          {nav.map((item) => (
             <NavLink key={item.to} to={{ pathname: item.to, search: carried }} end={item.end} className={item.wide ? "not-phone" : undefined}>
               <Icon name={item.icon} />
               <span className="long">{item.label}</span>
@@ -107,14 +123,14 @@ export function App() {
       </aside>
       <header className="topbar">
         <span className="brand"><Icon name="bars" size={22} /> تحلیل فروش</span>
-        {fresh && !empty && (
-          <Link className="freshness" to="/quality" title={fresh.last_import ? `آخرین به‌روزرسانی: ${faMoment(fresh.last_import)}` : undefined}>
-            داده تا <b>{faDate(fresh.latest_data_date)}</b>
-          </Link>
-        )}
+        {fresh && !empty && (can("quality") ? (
+          <Link className="freshness" to="/quality" title={updated}>داده تا <b>{faDate(fresh.latest_data_date)}</b></Link>
+        ) : (
+          <span className="freshness" title={updated}>داده تا <b>{faDate(fresh.latest_data_date)}</b></span>
+        ))}
         <span className="spacer" />
         <SyncButton />
-        {me && <span className="who">{me.name}</span>}
+        {me && <span className="who" title={me.scope ? `داده‌های ${me.scope.join("، ") || "هیچ بخشی"}` : undefined}>{me.name}</span>}
         <button type="button" className="icon-btn" onClick={cycleTheme} title={THEME[theme].label} aria-label={`${THEME[theme].label}. تغییر پوسته`}>
           <Icon name={THEME[theme].icon} />
         </button>
@@ -128,16 +144,16 @@ export function App() {
       </header>
       <main className="main" id="main" tabIndex={-1}>
         {error && <ErrorBox message={error} />}
-        {empty ? <Welcome canAdmin={!!me?.can_admin} /> : (
+        {!me ? !error && <Loading height={420} /> : empty ? <Welcome canAdmin={me.can_admin} /> : (
           <Routes>
-            <Route path="/" element={<Overview />} />
-            <Route path="/targets" element={<Targets />} />
-            <Route path="/why" element={<Drivers />} />
-            <Route path="/customers" element={<Customers />} />
-            <Route path="/customers/:code" element={<CustomerFile />} />
-            <Route path="/trend" element={<Trend />} />
-            <Route path="/explore" element={<Explore />} />
-            <Route path="/quality" element={<Quality />} />
+            <Route path="/" element={guard("overview", <Overview />)} />
+            <Route path="/targets" element={guard("targets", <Targets />)} />
+            <Route path="/why" element={guard("why", <Drivers />)} />
+            <Route path="/customers" element={guard("customers", <Customers />)} />
+            <Route path="/customers/:code" element={guard("customers", <CustomerFile />)} />
+            <Route path="/trend" element={guard("trend", <Trend />)} />
+            <Route path="/explore" element={guard("explore", <Explore />)} />
+            <Route path="/quality" element={guard("quality", <Quality />)} />
             <Route path="*" element={<div className="card welcome"><h1>این صفحه پیدا نشد</h1><Link className="btn primary" to="/">رفتن به خلاصه</Link></div>} />
           </Routes>
         )}

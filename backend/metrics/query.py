@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from django.db.models import Max
 
 from core import jalali
-from core.models import allowed_orgs
+from core.access import visible_sections
 from warehouse.models import SalesLine
 
 from . import definitions
@@ -150,12 +150,9 @@ def _values(raw):
 
 
 def scoped_lines(user):
-    qs = SalesLine.objects.all()
-    if user is not None:
-        orgs = allowed_orgs(user)
-        if orgs is not None:
-            qs = qs.filter(sales_org__org__in=orgs)
-    return qs
+    """The invoice lines a user may see; every query starts here."""
+    sections = visible_sections(user)
+    return SalesLine.objects.all() if sections is None else SalesLine.objects.filter(sales_org__in=sections)
 
 
 def apply_filters(qs, params):

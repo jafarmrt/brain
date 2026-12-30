@@ -21,7 +21,7 @@ function rhythm(c: CustomerProfile): string {
 /** Everything about one customer on one page. */
 export function CustomerFile() {
   const { code = "" } = useParams();
-  const { metrics } = useApp();
+  const { metrics, can } = useApp();
   const { filters } = useFilters();
   const kind = filters.kind;
   const file = useApi<CustomerProfile>(`customers/${encodeURIComponent(code)}/`, { kind });
@@ -80,8 +80,8 @@ export function CustomerFile() {
             })}
           </div>
           <div className="verdict-actions start">
-            <Link className="btn" onClick={remember} to={{ pathname: "/explore", search: search({ view: "lines", year: c.last.split("/")[0] }) }}>ریز فاکتورهای {faDigits(c.last.split("/")[0])}</Link>
-            <Link className="btn" onClick={remember} to={{ pathname: "/why", search: search({ year: newestYear, by: "level2" }) }}>علت تغییر خرید</Link>
+            {can("explore") && <Link className="btn" onClick={remember} to={{ pathname: "/explore", search: search({ view: "lines", year: c.last.split("/")[0] }) }}>ریز فاکتورهای {faDigits(c.last.split("/")[0])}</Link>}
+            {can("why") && <Link className="btn" onClick={remember} to={{ pathname: "/why", search: search({ year: newestYear, by: "level2" }) }}>علت تغییر خرید</Link>}
           </div>
         </Card>
         <div className="grid halves">

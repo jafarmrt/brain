@@ -105,7 +105,7 @@ export function TargetMonths({ switcher }: { switcher: ReactNode }) {
       {response.error && <ErrorBox message={response.error} />}
       {response.loading ? <Loading height={480} /> : d && (!months?.length ? (
         <Empty>
-          {me?.orgs && !TARGET_DIMS.some((k) => filters[k]) ? "هدف کل شرکت فقط برای کاربرانی نمایش داده می‌شود که همه شعبه‌ها را می‌بینند." : <NoTargets what={`هدف ${measure === "amount" ? "مبلغی" : "مقداری"} این بخش`} />}
+          {me && !me.company_target && !TARGET_DIMS.some((k) => filters[k]) ? "هدف کل شرکت برای شما باز نیست. مدیر سامانه می‌تواند آن را باز کند." : <NoTargets what={`هدف ${measure === "amount" ? "مبلغی" : "مقداری"} این بخش`} />}
           <br />از فیلترهای بالا یک واحد، گروه کالا یا واسط فروش را انتخاب کنید.
         </Empty>
       ) : (

@@ -27,10 +27,10 @@ export function detailSearch(result: TargetResult, dim: TargetDim, filters: Reco
   return params.toString();
 }
 
-/** Why there is no target to show: branch users cannot see company targets, admins can enter them. */
+/** Why there is no target to show: people limited to a branch or unit see only their own, admins can enter them. */
 export function NoTargets({ what }: { what: string }) {
   const { me } = useApp();
-  if (me?.orgs) return <>برای شعبه‌های شما {what} ثبت نشده است.</>;
+  if (me?.scope) return <>در بخش شما {what} ثبت نشده است.</>;
   return (
     <>
       برای این دوره {what} ثبت نشده است.

@@ -14,7 +14,8 @@ it (`targets.rollup`); such results carry `derived`.
 from django.db.models import Count, Min, Q, Sum
 
 from core import jalali
-from core.models import SiteSettings, allowed_orgs
+from core.access import reach_of, sees_company_target
+from core.models import SiteSettings
 from metrics.query import change_pct, scoped_lines
 from warehouse.models import SalesLine, SalesOrg
 
@@ -247,23 +248,25 @@ def evaluate(target, as_of, user=None, settings=None, *, monthly_amounts=None, h
     }
 
 
-def visible_scopes(scopes, orgs):
-    """The scopes that lie entirely inside the branches a user may see.
+def visible_scopes(scopes, reach):
+    """The scopes that lie entirely inside what a user may see (`core.access.Reach`).
 
-    A target that also covers other branches (the company, a product group) is
-    hidden: its number belongs to those branches too, and comparing it with
-    this user's branch alone would be wrong.
+    A target that also covers other sales (the company, a product group) is
+    hidden: its number belongs to others too, and comparing it with this user's
+    sales alone would be wrong. The company target can be opened to a user, and
+    is then compared with the sales of the whole company (`sees_company_target`).
     """
     def confined(field, model, values):
-        """Which of `values` have sales structure or sales only in `orgs`."""
+        """Which of `values` have sales structure or sales only in visible sections."""
         seen = {}
-        path = "org" if model is SalesOrg else "sales_org__org"
+        path = "id" if model is SalesOrg else "sales_org_id"
         rows = model.objects.filter(**{f"{field}__in": values}).order_by().values_list(field, path).distinct()
-        for value, org in rows:
-            seen.setdefault(value, set()).add(org)
-        return {value for value, found in seen.items() if found <= orgs}
+        for value, section in rows:
+            seen.setdefault(value, set()).add(section)
+        return {value for value, found in seen.items() if found <= reach.sections}
 
-    units = confined("target_unit", SalesOrg, {s["target_unit"] for s in scopes if "target_unit" in s})
+    orgs = reach.orgs | confined("org", SalesOrg, {s["org"] for s in scopes if "org" in s})
+    units = reach.units | confined("target_unit", SalesOrg, {s["target_unit"] for s in scopes if "target_unit" in s})
     agents = confined("agent", SalesLine, {s["agent"] for s in scopes if "agent" in s})
     return [
         s for s in scopes
@@ -289,9 +292,10 @@ def attainment(year, *, month=None, dims=None, as_of=None, user=None):
         rollup = Rollup(targets)
         related = {frozenset(zip(dims, key)): t for key, t in rollup.scopes(dims, month).items()}
         scopes = [dict(key) for key in related]
-    orgs = allowed_orgs(user) if user is not None else None
-    if orgs is not None:
-        scopes = visible_scopes(scopes, orgs)
+    reach = reach_of(user)
+    if reach is not None:
+        company = [s for s in scopes if not s and sees_company_target(user)]
+        scopes = company + visible_scopes(scopes, reach)
     history = complete_years(year, settings.seasonality_history_years)
 
     results = []
@@ -319,7 +323,8 @@ def attainment(year, *, month=None, dims=None, as_of=None, user=None):
             if target.amount is None and target.quantity is None:
                 continue
             target.id = entered.id if entered else None
-        result = evaluate(target, as_of, user=user, settings=settings,
+        # The company target, for whoever may see it, is compared with the whole company's sales.
+        result = evaluate(target, as_of, user=user if scope else None, settings=settings,
                           monthly_amounts=monthly_amounts, history=history)
         result["derived"] = bool(counts)
         result["derived_count"] = max(counts.values(), default=0)
