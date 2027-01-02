@@ -22,6 +22,7 @@ from targets.mapping import apply_all as apply_target_mappings
 from warehouse.models import Agent, Customer, Product, SalesLine, SalesOrg
 
 from .contract import BY_FIELD, RETURN_DOC_TYPES, SALE_DOC_TYPES, ContractError
+from .locks import wait_for_other_loads
 from .models import DataQualityIssue, ImportBatch
 
 log = logging.getLogger(__name__)
@@ -405,38 +406,44 @@ def mapping_issues(issues):
                    unmapped.values_list("name", flat=True)[:10])
 
 
-def _missing_from_file(frame, batch):
-    """Line ids stored in the file's date range that the file does not contain."""
-    stored = SalesLine.objects.filter(date__range=(batch.date_from, batch.date_to))
-    in_file = set(frame["line_id"])
+def _missing_from_source(date_from, date_to, present):
+    """(lines stored in the period, {line id: branch} of those not in `present`)."""
+    stored = SalesLine.objects.filter(date__range=(date_from, date_to))
     lines = {line_id: org for line_id, org in stored.values_list("line_id", "sales_org__org")}
-    return len(lines), {line_id: org for line_id, org in lines.items() if line_id not in in_file}
+    return len(lines), {line_id: org for line_id, org in lines.items() if line_id not in present}
 
 
-def _check_replace(frame, batch, issues, settings, confirmed):
-    """Stop «جایگزینی بازه» before it deletes sales the file merely leaves out."""
-    stored, missing = _missing_from_file(frame, batch)
+def _check_replace(frame, batch, issues, settings, confirmed, present, unidentified):
+    """Lines «جایگزینی بازه» must delete; stops before deleting suspiciously many.
+
+    present: ids the source delivered. unidentified: rows that may be one of
+    the missing lines but cannot be matched to it.
+    """
+    stored, missing = _missing_from_source(batch.date_from, batch.date_to, present)
     if not missing:
-        return
-    issues.add("info", "lines_missing", "اقلامی که در این بازه بودند و در فایل تازه نیستند",
+        return []
+    issues.add("info", "lines_missing", "اقلامی که در این بازه بودند و در داده تازه نیستند",
                len(missing), sorted(missing))
     if confirmed:
-        return
+        return list(missing)
     reasons = []
     other_orgs = sorted(set(missing.values()) - set(frame["org"]))
     if other_orgs:
-        reasons.append("فایل برای این شعبه‌ها ردیفی ندارد: " + "، ".join(other_orgs))
-    if batch.rows_rejected:
-        reasons.append(f"{batch.rows_rejected} ردیف فایل خطا داشت و کنار گذاشته شد")
+        reasons.append("داده تازه برای این شعبه‌ها ردیفی ندارد: " + "، ".join(other_orgs))
+    if unidentified:
+        reasons.append(f"{unidentified} ردیف خطا داشت و کنار گذاشته شد")
     pct = 100 * len(missing) / stored
     if pct > settings.replace_max_missing_pct:
-        reasons.append(f"{pct:.0f}٪ اقلام موجود این بازه در فایل نیست")
+        reasons.append(f"{pct:.0f}٪ اقلام موجود این بازه در داده تازه نیست")
     if reasons:
         first, last = (jalali.parse(d).strftime("%Y/%m/%d") for d in (batch.date_from, batch.date_to))
+        again = ("در پنل مدیریت «به‌روزرسانی از راهکاران» را با «حذف را تأیید می‌کنم» اجرا کنید"
+                 if batch.source == "rahkaran" else "دوباره بارگذاری کنید و «حذف را تأیید می‌کنم» را بزنید")
         raise ConfirmationNeeded(
-            f"برای جلوگیری از حذف ناخواسته چیزی تغییر نکرد. با این فایل {len(missing)} قلم بین {first} و {last} "
-            f"حذف می‌شود ({'؛ '.join(reasons)}). اگر درست است، دوباره بارگذاری کنید و «حذف را تأیید می‌کنم» را بزنید."
+            f"برای جلوگیری از حذف ناخواسته چیزی تغییر نکرد. با این داده {len(missing)} قلم بین {first} و {last} "
+            f"حذف می‌شود ({'؛ '.join(reasons)}). اگر درست است، {again}."
         )
+    return list(missing)
 
 
 def _delete_lines(line_ids):
@@ -446,51 +453,76 @@ def _delete_lines(line_ids):
     return deleted
 
 
-def run_import(source, *, mode="upsert", user=None, file_name="", confirm_delete=False):
+def _load(frame, batch, issues, settings, *, mode, window, confirm_delete, present, unidentified):
+    """Write the checked rows; everything or nothing."""
+    with transaction.atomic():
+        wait_for_other_loads()
+        if window:
+            batch.date_from, batch.date_to = window
+        else:
+            dates = frame["parsed_date"].map(lambda d: d[0])
+            batch.date_from, batch.date_to = dates.min(), dates.max()
+        missing = []
+        if mode == "replace_range":
+            missing = _check_replace(frame, batch, issues, settings, confirm_delete, present, unidentified)
+        # Also by id: a line may have moved here from a date outside the range.
+        batch.rows_replaced = _delete_lines(missing + list(frame["line_id"]))
+        if frame.empty:
+            return
+        units = _units(frame, issues)
+        products, customers, agents, orgs = load_dimensions(frame, units, settings)
+        lines = list(build_lines(frame, units, products, customers, agents, orgs, batch))
+        SalesLine.objects.bulk_create(lines, batch_size=CHUNK)
+        batch.rows_loaded = len(lines)
+        apply_target_mappings()
+        if mode == "upsert":
+            _, extra = _missing_from_source(batch.date_from, batch.date_to, present)
+            orgs_in_file = set(frame["org"])
+            extra = [line_id for line_id, org in extra.items() if org in orgs_in_file]
+            if extra:
+                issues.add("info", "lines_not_in_file",
+                           "اقلام همین بازه و همین شعبه‌ها که در سامانه هستند ولی در فایل نیستند. اگر در راهکاران حذف "
+                           "شده‌اند، فایل کامل بازه را با روش «جایگزینی کامل بازه تاریخ» بارگذاری کنید",
+                           len(extra), sorted(extra))
+
+
+def run_import(source, *, mode="upsert", user=None, file_name="", confirm_delete=False, job="upload", batch=None):
     """Run one import and return the ImportBatch (its issues explain the result).
 
     confirm_delete: allow «جایگزینی بازه» to delete more than the safety limits.
+    batch: a queued ImportBatch to run instead of creating a new one.
     """
-    batch = ImportBatch.objects.create(
-        source=source.name, mode=mode, file_name=file_name, status="running", created_by=user,
-    )
+    if batch is None:
+        batch = ImportBatch.objects.create(
+            source=source.name, mode=mode, file_name=file_name, status="running", created_by=user,
+            job=job, confirm_delete=confirm_delete,
+        )
+    window = source.window
     issues = IssueLog()
     try:
         settings = SiteSettings.load()
         frame = source.read()
         batch.rows_read = len(frame)
-        frame, unreadable = normalise(frame, issues)
-        frame, rejected = validate(frame, issues, unreadable, settings)
-        batch.rows_rejected = rejected
-        if frame.empty:
-            raise ContractError("هیچ ردیف معتبری در فایل نبود.")
-        with transaction.atomic():
-            dates = frame["parsed_date"].map(lambda d: d[0])
-            batch.date_from, batch.date_to = dates.min(), dates.max()
-            if mode == "replace_range":
-                _check_replace(frame, batch, issues, settings, confirm_delete)
-            units = _units(frame, issues)
-            products, customers, agents, orgs = load_dimensions(frame, units, settings)
-            deleted = 0
-            if mode == "replace_range":
-                deleted, _ = SalesLine.objects.filter(date__range=(batch.date_from, batch.date_to)).delete()
-            # Also by id: a line may have moved here from a date outside the range.
-            deleted += _delete_lines(list(frame["line_id"]))
-            batch.rows_replaced = deleted
-            lines = list(build_lines(frame, units, products, customers, agents, orgs, batch))
-            SalesLine.objects.bulk_create(lines, batch_size=CHUNK)
-            batch.rows_loaded = len(lines)
-            apply_target_mappings()
-            if mode == "upsert":
-                _, extra = _missing_from_file(frame, batch)
-                orgs_in_file = set(frame["org"])
-                extra = [line_id for line_id, org in extra.items() if org in orgs_in_file]
-                if extra:
-                    issues.add("info", "lines_not_in_file",
-                               "اقلام همین بازه و همین شعبه‌ها که در سامانه هستند ولی در فایل نیستند. اگر در راهکاران حذف "
-                               "شده‌اند، فایل کامل بازه را با روش «جایگزینی کامل بازه تاریخ» بارگذاری کنید",
-                               len(extra), sorted(extra))
-        coverage_issues(frame, issues, settings)
+        present, unidentified = set(), 0
+        if batch.rows_read:
+            frame, unreadable = normalise(frame, issues)
+            if window:
+                # The source delivered the whole period, so a stored line is
+                # gone only if its id is not there, or is there as a document
+                # that is no sale. One rejected for an unreadable value keeps
+                # its last good version.
+                sale = frame["doc_type"].isna() | frame["doc_type"].isin(SALE_DOC_TYPES | RETURN_DOC_TYPES)
+                present = set(frame.loc[sale, "line_id"].dropna())
+                unidentified = int(frame["line_id"].isna().sum())
+            frame, batch.rows_rejected = validate(frame, issues, unreadable, settings)
+            if not window:
+                present, unidentified = set(frame["line_id"]), batch.rows_rejected
+        if frame.empty and (batch.rows_read or not window):
+            raise ContractError("هیچ ردیف معتبری در داده نبود.")
+        _load(frame, batch, issues, settings, mode=mode, window=window, confirm_delete=confirm_delete,
+              present=present, unidentified=unidentified)
+        if not frame.empty:
+            coverage_issues(frame, issues, settings)
         mapping_issues(issues)
         batch.status = "warning" if (issues.has_warnings or issues.has_errors) else "success"
         batch.message = f"{batch.rows_loaded} ردیف بارگذاری شد."
