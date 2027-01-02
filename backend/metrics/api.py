@@ -290,7 +290,9 @@ def target_report(request):
 @api_view(["GET"])
 @needs_page("quality")
 def data_quality(request):
-    batch = ImportBatch.objects.order_by("-started_at").first()
+    # Not a refresh still in progress, nor the parts of a larger one.
+    batch = (ImportBatch.objects.exclude(status__in=["pending", "running"]).exclude(job__in=["year", "repair"])
+             .order_by("-started_at").first())
     if batch is None:
         return Response({"batch": None, "issues": []})
     # Samples and messages quote values of any branch, so only people who may

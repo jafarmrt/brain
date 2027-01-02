@@ -22,7 +22,8 @@ class SiteSettingsAdmin(admin.ModelAdmin):
                                "customer_rhythm_years", "customer_lost_days", "rfm_method", "rfm_years"]}),
         ("مطالبات و موجودی", {"fields": ["receivable_old_days", "stock_stale_days", "stock_dead_days"]}),
         ("به‌روزرسانی داده", {"fields": ["refresh_every_hours", "refresh_work_hours_start", "refresh_work_hours_end",
-                                         "nightly_refresh_hour", "manual_refresh_min_minutes", "reload_window_days"]}),
+                                         "nightly_refresh_hour", "manual_refresh_min_minutes", "reload_window_days",
+                                         "full_reload_every_days"]}),
         ("کیفیت داده", {"fields": ["cost_coverage_warning_pct", "replace_max_missing_pct", "earliest_year",
                                     "future_days_allowed"]}),
     ]

@@ -27,6 +27,20 @@ services:
     volumes:
       - private:/app/data/private
 
+  # Refreshes from Rahkaran on schedule and on request. Does nothing until
+  # BRAIN_RAHKARAN_* is filled in (docs/rahkaran-setup.md).
+  scheduler:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    restart: unless-stopped
+    env_file: .env
+    # `web` applies the migrations; wait for them.
+    command: sh -c "until python manage.py migrate --check >/dev/null 2>&1; do sleep 3; done; exec python manage.py run_scheduler"
+    depends_on:
+      - db
+      - web
+
 volumes:
   pgdata:
   private:
